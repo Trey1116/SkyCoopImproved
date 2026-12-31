@@ -377,11 +377,29 @@ namespace SkyCoopServer
                 return;
             }
 
+            // Killed in hands, there never was a carcass on the ground
+            if (Scene.m_Animals.TryGetValue(GUID, out DataStr.AnimalEntity Animal))
+            {
+                if (Animal.m_Owner == Client.Id)
+                {
+                    Animal.m_Health = 0;
+                    Animal.Death(ServerInstance, Scene, false);
+                }
+                else
+                {
+                    Logger.Log(ConsoleColor.Yellow, $"[CarcassSync] Rejected kill of {GUID} from Client {Client.Id}, owned by {Animal.m_Owner}");
+                }
+                return;
+            }
+
             CarcassData Carcass = null;
             Scene.m_Carcasses.TryGetValue(GUID, out Carcass);
             bool Known = Carcass != null ? !Carcass.m_Removed : IsWorld;
+            int Holder = GetHolder(ServerInstance, Scene.m_SceneName, GUID);
+            // Death was reported before they told us it happened in their hands
+            bool KilledInHands = Holder == -1 && Carcass != null && Carcass.IsPending() && Carcass.m_Uploader == Client.Id;
 
-            if (!Known || GetHolder(ServerInstance, Scene.m_SceneName, GUID) != Client.Id)
+            if (!Known || (Holder != Client.Id && !KilledInHands))
             {
                 Logger.Log(ConsoleColor.Yellow, $"[CarcassSync] Rejected remove of {GUID} from Client {Client.Id}");
                 return;

@@ -654,6 +654,13 @@ namespace SkyCoopServer
                 }
             }
 
+            SceneData Scene = ServerInstance.m_ScenesData.GetSceneData(Player.m_Scene);
+            if (Scene != null && Scene.m_Animals.TryGetValue(GUID, out AnimalEntity Animal))
+            {
+                ServerSend.SendInteractResult(Client, Animal.TryPickUp(ServerInstance, Scene, Client, Player));
+                return;
+            }
+
             if (BindItNow)
             {
                 ServerInstance.m_PlayersData.SetPlayerInteractionGUID(Player, GUID);

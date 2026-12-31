@@ -199,6 +199,10 @@ namespace SkyCoopClient
             {
                 return; // Server sends everything again once we are loaded
             }
+            if (AnimalsManager.IsTaken(Message.GUID))
+            {
+                return; // Already in our inventory
+            }
 
             try
             {
@@ -522,6 +526,7 @@ namespace SkyCoopClient
             ForgetRequest();
             s_Tracked.Clear();
             s_Quartering = false;
+            AnimalsManager.OnSceneUnload();
         }
 
         public static void Update()
