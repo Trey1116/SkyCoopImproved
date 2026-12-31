@@ -205,6 +205,14 @@ namespace SkyCoop
                     return true;
                 }
             }
+            Panel_BodyHarvest Panel_BodyHarvest = InterfaceManager.GetPanel<Panel_BodyHarvest>();
+            if (Panel_BodyHarvest)
+            {
+                if (Panel_BodyHarvest.IsAcceleratingTime())
+                {
+                    return true;
+                }
+            }
 
             return false;
         }

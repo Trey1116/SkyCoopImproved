@@ -326,6 +326,7 @@ namespace SkyCoop
                     break;
                 }
             }
+            SaveSystemHook.ClearCharacterData();
             EMM.SetGameModeConfig(SelectedMode);
             MenuHook.s_LastMultiplayerWorldSeed = Seed;
             MenuHook.s_LastMultiplayerGameMode = SelectedMode;
