@@ -412,6 +412,13 @@ namespace SkyCoopServer
                             }
                         }
                     }
+                    // The game's CougarManager decides when and where a cougar arrives, and that isn't synced.
+                    // Handled as ordinary spawns, cougars would be there from day one, so leave them out.
+                    foreach (SceneAnimalSpawns Data in Inst.m_AnimalSpawns.Values)
+                    {
+                        Data.RemoveCougarSpawns();
+                    }
+
                     // Оптимизация для будущиего поиска для респавнов предметов
                     foreach (var item in Inst.m_AnimalSpawns)
                     {
@@ -1361,6 +1368,11 @@ namespace SkyCoopServer
                     foreach (AnimalEntity.SaveData saveData in data.Animals)
                     {
                         AnimalEntity Animal = new AnimalEntity(saveData);
+                        // Saves made before cougar spawns were left out can still hold cougars
+                        if (AnimalEntity.IsCougarPrefab(Animal.m_Prefab) && !Animal.m_Summoned)
+                        {
+                            continue;
+                        }
                         m_Animals.Add(Animal.m_GUID, Animal);
                     }
                 }
@@ -3979,6 +3991,15 @@ namespace SkyCoopServer
                 }
             }
 
+            public void RemoveCougarSpawns()
+            {
+                Spawns.RemoveAll(Spawn => Spawn.IsCougarSpawn());
+                foreach (RandomAnimalSpawnObjectData Base in RandomSpawnObjects)
+                {
+                    Base.SpawnRegions.RemoveAll(Element => Element.Spawn.IsCougarSpawn());
+                }
+            }
+
             public void Join(SceneAnimalSpawns Other)
             {
                 if (Other != null)
@@ -4255,6 +4276,11 @@ namespace SkyCoopServer
                 return null;
             }
 
+            public bool IsCougarSpawn()
+            {
+                return Animals != null && Animals.Any(Animal => Animal != null && AnimalEntity.IsCougarPrefab(Animal.NormalPrefab));
+            }
+
             public float GetRespawnTime(string DifficultyName)
             {
                 SpawnRegionDifficultySetting Setting = GetDifficulty(DifficultyName);
@@ -4340,6 +4366,11 @@ namespace SkyCoopServer
                         Bone = bone;
                     }
                 }
+            }
+
+            public static bool IsCougarPrefab(string Prefab)
+            {
+                return Prefab != null && Prefab.StartsWith("WILDLIFE_Cougar", StringComparison.OrdinalIgnoreCase);
             }
 
             public AnimalEntity() { }
