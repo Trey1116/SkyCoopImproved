@@ -4719,7 +4719,9 @@ namespace SkyCoopServer
                 saveData.Spawned = m_Spawned;
                 saveData.RespawnPending = m_RespawnPending;
                 saveData.LastStateChangeTime = m_LastStateChangeTime;
-                saveData.NextRespawnAllowed = m_NextRespawnAllowed;
+                // Never-respawning animals have Infinity here. RebornV1 can't read that from a file,
+                // so store the biggest float instead. It is still never reached.
+                saveData.NextRespawnAllowed = Math.Min(m_NextRespawnAllowed, float.MaxValue);
                 return saveData;
             }
 

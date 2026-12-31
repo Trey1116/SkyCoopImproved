@@ -425,9 +425,12 @@ namespace SkyCoopServer
         {
             JsonSerializerOptions Options = new JsonSerializerOptions();
             Options.WriteIndented = true;
-            string JSON = JsonSerializer.Serialize<SceneData.SaveData>(SaveData, Options);
+            // Without this, a single Infinity or NaN anywhere in the scene makes the whole save throw
+            Options.NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals;
             try
             {
+                // Inside the try, so one broken scene can't stop the other scenes from saving
+                string JSON = JsonSerializer.Serialize<SceneData.SaveData>(SaveData, Options);
                 string SeedName = ServerInstance.m_Config.m_Seed.ToString();
 
                 if (!Directory.Exists($"{s_SaveDirectory}/{SeedName}"))
@@ -477,7 +480,9 @@ namespace SkyCoopServer
                 Logger.Log($"[FilesManager] File {Path} is empty");
                 return null;
             }
-            return JsonSerializer.Deserialize<SceneData.SaveData>(JSON);
+            JsonSerializerOptions Options = new JsonSerializerOptions();
+            Options.NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals;
+            return JsonSerializer.Deserialize<SceneData.SaveData>(JSON, Options);
         }
 
         public static void SaveServerToFile(Server.SaveData SaveData, Server ServerInstance)
