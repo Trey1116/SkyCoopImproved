@@ -20,6 +20,7 @@ namespace SkyCoopServer
     {
         public const float c_AnimalsSyncDistance = 250f;
         public const float c_AnimalsRetakeMinDistance = 5;
+        public const float c_AnimalsRespawnMinPlayerDistance = 150f; // Don't bring killed animals back in front of players
         public const float c_AnimalRetakeCooldown = 10;
         
         public class ServerConfig
@@ -1660,7 +1661,12 @@ namespace SkyCoopServer
                                         if (RandomValue <= CumulativeWeight)
                                         {
                                             IndexToRemove = i2;
-                                            Inst.m_Active = true;
+                                            // Switch on the spawner that was picked, not the one the loop is on
+                                            SpawnRegionInstance Picked = null;
+                                            if (m_AnimalSpawners.TryGetValue(Element.Spawn.GUID, out Picked))
+                                            {
+                                                Picked.m_Active = true;
+                                            }
                                             break;
                                         }
                                     }
@@ -1678,6 +1684,18 @@ namespace SkyCoopServer
                                     InstOther.m_Active = false;
                                 }
                             }
+                            if (ServerInstance.m_Timeline != null)
+                            {
+                                // Remember when the group was rolled, RerollAfterGameHours counts from here
+                                foreach (AnimalSpawnElementData Element in Inst.m_RandomBase.SpawnRegions)
+                                {
+                                    SpawnRegionInstance Member = null;
+                                    if (m_AnimalSpawners.TryGetValue(Element.Spawn.GUID, out Member))
+                                    {
+                                        Member.m_LastStateChangeTime = ServerInstance.m_Timeline.m_ElapsedInGameHours;
+                                    }
+                                }
+                            }
                             AlreadyRolledThisBase.Add(Inst.m_RandomBase.GUID, true);
                         }
                     }
@@ -1689,13 +1707,7 @@ namespace SkyCoopServer
                         {
                             CurrentTime = ServerInstance.m_Timeline.m_ElapsedInGameHours;
                         }
-                        if(Inst.m_NextRespawnAllowed != 0 && Inst.m_RespawnPending > 0)
-                        {
-                            if(Inst.m_NextRespawnAllowed < CurrentTime)
-                            {
-                                Inst.OnRespawned(CurrentTime, ServerInstance.m_Config.m_ExperienceMode);
-                            }
-                        }
+                        Inst.ProcessRespawns(CurrentTime, ServerInstance.m_Config.m_ExperienceMode);
                     }
                 }
                 //SkyCoopServer.Logger.Log($"Animal spawns updated");
@@ -4614,7 +4626,11 @@ namespace SkyCoopServer
             // Хз кому я это пишу, вдруг кто-то будет потом популяцию редактировать
             public bool CanDespawn(float CurrentTime)
             {
-                if (EverEncounted() || (!m_IsBleeding && CurrentTime-m_LastUpdated > 5))
+                if (m_Active) // Somebody is next to it right now
+                {
+                    return false;
+                }
+                if (!EverEncounted() || (!m_IsBleeding && CurrentTime-m_LastUpdated > 5))
                 {
                     return true;
                 }
@@ -4763,14 +4779,54 @@ namespace SkyCoopServer
                 return null;
             }
 
-            public void OnRespawned(float CurrentTime, string Difficulty)
+            // Animals from this spawner that are alive, m_Spawned also counts killed ones until they respawn
+            public int GetAliveCount()
+            {
+                return m_Spawned - m_RespawnPending;
+            }
+
+            // Frees a place for every killed animal whose respawn time has come,
+            // including several at once if nobody was in the area for a long time
+            public void ProcessRespawns(float CurrentTime, string Difficulty)
+            {
+                while (IsRespawnReady(CurrentTime))
+                {
+                    OnRespawned(Difficulty);
+                }
+            }
+
+            public bool IsRespawnReady(float CurrentTime)
+            {
+                return m_RespawnPending > 0 && m_NextRespawnAllowed < CurrentTime;
+            }
+
+            public bool IsPlayerNear(List<Vector3> PlayersPositions)
+            {
+                if (m_Data.Points == null)
+                {
+                    return false;
+                }
+                foreach (Vector3JSON Point in m_Data.Points)
+                {
+                    foreach (Vector3 PlayerPosition in PlayersPositions)
+                    {
+                        if (Vector3.Distance(Point.ToVector(), PlayerPosition) < c_AnimalsRespawnMinPlayerDistance)
+                        {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+
+            public void OnRespawned(string Difficulty)
             {
                 m_RespawnPending--;
                 m_Spawned--;
 
                 if(m_RespawnPending > 0)
                 {
-                    m_NextRespawnAllowed = CurrentTime + m_Data.GetRespawnTime(Difficulty);
+                    m_NextRespawnAllowed += m_Data.GetRespawnTime(Difficulty);
                 }
                 else
                 {
@@ -4782,7 +4838,10 @@ namespace SkyCoopServer
             public void OnAnimalDied(float CurrentTime, string Difficulty)
             {
                 m_RespawnPending++;
-                m_NextRespawnAllowed = CurrentTime + m_Data.GetRespawnTime(Difficulty);
+                if (m_RespawnPending == 1) // Another kill must not restart the timer that is already running
+                {
+                    m_NextRespawnAllowed = CurrentTime + m_Data.GetRespawnTime(Difficulty);
+                }
             }
         }
         public class AnimatorData
