@@ -3,7 +3,7 @@ name: Build mod zip
 on:
   push:
     branches: [reborn-v1-patched]
-    # Pushing tag build-31 publishes release build-31, which the mod downloads when a host runs build 31.
+    # Pushing tag build-31, or making a release with that tag on GitHub's website, publishes release build-31, which the mod downloads when a host runs build 31.
     # Always use a higher number than the last release.
     tags: ['build-*']
   pull_request:
@@ -97,8 +97,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && zip -r "../SkyCoopReborn-unofficial-$GITHUB_REF_NAME.zip" .)
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Unofficial Sky Co-op Reborn, $GITHUB_REF_NAME" \
-            --notes "Unofficial build, not made or supported by Filigrani. To install it by hand, use the zip and its README. Builds with automatic updates get it when they join a host that runs it." \
-            dist/Mods/SkyCoopClient.dll dist/Mods/SkyCoopServer.dll dist/SHA256SUMS.txt \
-            "SkyCoopReborn-unofficial-$GITHUB_REF_NAME.zip"
+          files=(dist/Mods/SkyCoopClient.dll dist/Mods/SkyCoopServer.dll dist/SHA256SUMS.txt
+            "SkyCoopReborn-unofficial-$GITHUB_REF_NAME.zip")
+          notes="Unofficial build, not made or supported by Filigrani. To install it by hand, use the zip and its README. Builds with automatic updates get it when they join a host that runs it."
+          # A release made on GitHub's website creates the tag, so the release can be there already, without files.
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes "$notes"
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "${files[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "Unofficial Sky Co-op Reborn, $GITHUB_REF_NAME" --notes "$notes" "${files[@]}"
+          fi
