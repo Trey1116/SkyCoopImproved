@@ -981,6 +981,9 @@ namespace SkyCoop
             ClientSend.SendPosition(Position);
             ClientSend.SendRevived(-2);
 
+            // The server ignores clothing until SendRevived makes us Alive, so anything sent while loading a save was lost.
+            s_ForceUpdateClothing = true;
+
             MenuHook.RemovePleaseWait();
             InterfaceManager.TrySetPanelEnabled<Panel_LifeAfterDeath>(false);
         }
