@@ -163,7 +163,8 @@ namespace SkyCoop
 
                     if (gi.m_FlareItem)
                     {
-                        if(Style == 0)
+                        // Only a lit flare burns down, an unlit one never expires.
+                        if (Style == 1)
                         {
                             if (ModMain.Client.m_LastServerTime > TimeFinishAt)
                             {
