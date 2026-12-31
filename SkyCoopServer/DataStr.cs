@@ -114,7 +114,8 @@ namespace SkyCoopServer
 
         public const int c_SpeedUpHours = 12;
         public const int c_SpeedUpHoursMinutes = 720;
-        public const int c_SpeedUpRealSecondsDuration = 30;
+        // 12 hours at c_SpeedUpTimeScale: (12 * 3600) / (12 * 100). Has to match, or clients run ahead of the server clock.
+        public const int c_SpeedUpRealSecondsDuration = 36;
         public const int c_SpeedUpTimeScale = 100;
 
         public class MapData

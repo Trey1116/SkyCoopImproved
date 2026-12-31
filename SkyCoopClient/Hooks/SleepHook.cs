@@ -18,6 +18,7 @@ namespace SkyCoopClient
         public static bool s_PassTimeMode = false;
         public static bool s_PassingTime = false;
         public static float s_PassTimeStartTOD = 0;
+        public static float s_SleepStartTOD = 0;
 
         // Rest.m_SleepFadeOutSeconds это 8 секунд
         // TimeOfDay.m_DayLengthScale когда спим 12 часов 0.0083f
@@ -224,6 +225,11 @@ namespace SkyCoopClient
             private static bool Prefix(Rest __instance, bool interrupted)
             {
                 if (!ModMain.IsMultiplayer()) { return true; }
+
+                if (__instance.m_Sleeping)
+                {
+                    SkyCoop.Logger.Log($"Sleep ended after {GetSleptSeconds() / 3600f:0.00} of {s_DesiredTimeToSleep / 3600f:0.00} hours, local counter {__instance.m_NumSecondsSleeping / 3600f:0.00}, fatigue {GameManager.GetFatigueComponent().m_CurrentFatigue:0.0}, interrupted {interrupted}");
+                }
 
                 if (__instance.m_Bed)
                 {
@@ -637,14 +643,22 @@ namespace SkyCoopClient
             }
         }
 
+        // In-game seconds since falling asleep by the server's clock. Rest.m_NumSecondsSleeping only counts local time.
+        private static float GetSleptSeconds()
+        {
+            return (GameManager.GetUniStorm().m_ElapsedHours - s_SleepStartTOD) * 60 * 60;
+        }
+
         public static void OnStartSleeping(Rest Rest, Bed b)
         {
             Rest.m_NumSecondsSleeping = 0;
+            s_SleepStartTOD = GameManager.GetUniStorm().m_ElapsedHours;
             Rest.MaybeTriggerAchievement(b);
             Rest.m_Bed = b;
             Rest.m_ShouldInterruptWhenFreezing = false;
             Rest.m_Sleeping = true;
-            Rest.m_WakeUpAtFullRest = true;
+            // One player waking up early stops the acceleration for everyone, so always sleep the selected hours.
+            Rest.m_WakeUpAtFullRest = false;
             Rest.m_SleepDurationHours = 12;
             Rest.m_SleepDurationSeconds = 43200;
             GameManager.GetLogComponent().AddItem(Localization.Get("GAMEPLAY_Wenttosleep"));
@@ -758,7 +772,7 @@ namespace SkyCoopClient
 
                 if (GameManager.m_Rest.IsSleeping())
                 {
-                    if (InputManager.GetEscapePressed(InputManager.m_CurrentContext) || (Utils.IsGamepadActive() && InputManager.GetPutBackPressed(InputManager.m_CurrentContext)) || GameManager.m_Rest.m_NumSecondsSleeping > s_DesiredTimeToSleep)
+                    if (InputManager.GetEscapePressed(InputManager.m_CurrentContext) || (Utils.IsGamepadActive() && InputManager.GetPutBackPressed(InputManager.m_CurrentContext)) || GetSleptSeconds() > s_DesiredTimeToSleep)
                     {
                         OnCancle();
                     }
