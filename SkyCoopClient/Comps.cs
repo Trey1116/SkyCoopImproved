@@ -3398,6 +3398,11 @@ namespace SkyCoop
             public bool m_IsActor = false;
             public bool m_LastHolding = false;
 
+            public bool IsLocalCorpse()
+            {
+                return m_Ai && !m_IsActor && m_Ai.m_CurrentMode == AiMode.Dead;
+            }
+
             public void UpdateSpawner()
             {
                 if (m_Ai && m_Ai.m_SpawnRegionParent)
@@ -3451,6 +3456,17 @@ namespace SkyCoop
 
             void Update()
             {
+                if (AnimalsManager.IsTaken(m_GUID))
+                {
+                    // The game removes it by itself, this is only in case it doesn't
+                    m_NoResponceTime += Time.deltaTime;
+                    if (m_NoResponceTime > 3)
+                    {
+                        AnimalsManager.HandleRemove(gameObject, "(killed in hands)");
+                    }
+                    return;
+                }
+
                 if (m_Ai)
                 {
                     UpdateSpawner();
@@ -3485,14 +3501,20 @@ namespace SkyCoop
                                 }
                             }
 
-                            ClientSend.SendAnimalSync(m_GUID, m_Position, m_Rotation, (int)m_Ai.GetAiMode(), m_Ai.m_Animator, m_Ai.IsBleedingOut(), Health, m_Ai.m_ElapsedBleedingOutMinutes, (int)m_Ai.GetPreviousAiMode(), m_Ai.GetVelocity(), m_Ai.m_DeathAfterBleeingOutMinutes, IsHolding);
-                        }
-                        if(m_Ai.m_CurrentMode == AiMode.Stunned)
-                        {
-                            if (m_Item)
+                            if (IsHolding)
                             {
-                                m_Item.enabled = false;
+                                m_Position = GameManager.GetPlayerTransform().position;
+                                if (Health <= 0) // Being killed in hands, AnimalsManager reports it once we have the carcass
+                                {
+                                    Health = 1;
+                                }
                             }
+                            else if (m_Ai.m_CurrentMode == AiMode.Flee || m_Ai.m_CurrentMode == AiMode.Wander)
+                            {
+                                AnimalsManager.OnReleased(m_GUID); // Runs around, so surely not in hands, even if we missed the release
+                            }
+
+                            ClientSend.SendAnimalSync(m_GUID, m_Position, m_Rotation, (int)m_Ai.GetAiMode(), m_Ai.m_Animator, m_Ai.IsBleedingOut(), Health, m_Ai.m_ElapsedBleedingOutMinutes, (int)m_Ai.GetPreviousAiMode(), m_Ai.GetVelocity(), m_Ai.m_DeathAfterBleeingOutMinutes, IsHolding);
                         }
                     }
                     else
@@ -3508,8 +3530,13 @@ namespace SkyCoop
                         ProcessCurrentAiMode();
                         if (m_Item)
                         {
-                            m_Item.enabled = false;
+                            m_Item.enabled = m_Ai.m_CurrentMode == AiMode.Stunned && !m_LastHolding; // Can be picked up, see AnimalsManager
                         }
+                    }
+
+                    if (IsLocalCorpse())
+                    {
+                        return; // Server stops to talk about dead animal, it becomes a shared carcass in CarcassesManager
                     }
 
                     if (m_Ai.m_BodyHarvest)
@@ -3529,15 +3556,12 @@ namespace SkyCoop
             {
                 if (m_IsActor != IsActor)
                 {
-                    m_IsActor = IsActor;
-
-                    if (m_Item)
+                    if (m_Item && !IsActor)
                     {
-                        if (!m_IsActor)
-                        {
-                            SetHolding(false);
-                        }
+                        SetHolding(false); // Works only for actors, has to be before the change
+                        m_Item.enabled = true;
                     }
+                    m_IsActor = IsActor;
 
                     if (m_Ai)
                     {

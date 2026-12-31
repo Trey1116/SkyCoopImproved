@@ -112,6 +112,10 @@ namespace SkyCoopServer
             ClientAnimalAddArrow,
             ClientRequestAnimalArrows,
             ClientAnimalCorpse,
+            ClientCarcassState,
+            ServerCarcassState,
+            ClientCarcassRemove,
+            ServerCarcassRemoved,
         }
 
         public enum SquadResponce

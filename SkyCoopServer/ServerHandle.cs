@@ -473,6 +473,7 @@ namespace SkyCoopServer
             ServerInstance.m_PlayersData.SendAllPlayersOnScene(Client, SceneName);
             ServerInstance.m_ScenesData.SendAllHarvested(SceneName, Client);
             ServerInstance.m_ScenesData.SendAllBreakDown(SceneName, Client);
+            CarcassSync.SendAll(ServerInstance, SceneName, Client);
 
             SceneData SceneData = ServerInstance.m_ScenesData.GetSceneData(SceneName);
 
@@ -649,6 +650,13 @@ namespace SkyCoopServer
                         return;
                     }
                 }
+            }
+
+            SceneData Scene = ServerInstance.m_ScenesData.GetSceneData(Player.m_Scene);
+            if (Scene != null && Scene.m_Animals.TryGetValue(GUID, out AnimalEntity Animal))
+            {
+                ServerSend.SendInteractResult(Client, Animal.TryPickUp(ServerInstance, Scene, Client, Player));
+                return;
             }
 
             if (BindItNow)
@@ -1597,14 +1605,15 @@ namespace SkyCoopServer
                             Animal.m_AiStatePrevious = PreviousState;
                             Animal.m_AnimatorData = AnimatorData;
                             Animal.m_IsBeingHeld = IsHolding;
+                            Animal.m_IsBleeding = IsBleeding;
+                            Animal.m_BleedingMinutes = BleedingOutMinutes;
+                            Animal.m_BleedingMinutesMax = DeathOfBleedingMinutes;
                             float PreviousHealth = Animal.m_Health;
                             Animal.m_Health = Health;
                             if (PreviousHealth != 0 && Animal.m_Health <= 0)
                             {
                                 Animal.Death(ServerInstance, Scene);
                             }
-                            Animal.m_IsBleeding = IsBleeding;
-                            Animal.m_BleedingMinutes = BleedingOutMinutes;
                         }
                     }
                 }

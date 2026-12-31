@@ -203,6 +203,11 @@ namespace SkyCoopClient
                         {
                             return false;
                         }
+
+                        if (CarcassesManager.TryInteract(OBJ))
+                        {
+                            return false;
+                        }
                     }
                 }
                 return true;
