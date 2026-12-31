@@ -451,7 +451,9 @@ namespace SkyCoopServer
 
             if(SceneName == "" || SceneName == "Empty" || SceneName.StartsWith("Menu"))
             {
+                bool IsChangingScene = SceneName == "Empty" && (Data.m_IsChangingScene || Data.m_GamePlayState == PlayerData.GamePlayState.Alive);
                 ServerInstance.m_PlayersData.SetGameplayState(Client.Id, PlayerData.GamePlayState.Unassigned);
+                Data.m_IsChangingScene = IsChangingScene;
                 return;
             }
 
