@@ -272,12 +272,47 @@ namespace SkyCoopClient
                 }
             }
         }
+        // Dropped gear has no GearItem, so the game doesn't see a lit torch or flare on the ground as a source of fire.
+        // Returns true if the torch in the hands is being lit from the one the player looks at.
+        public static bool TryLightHeldTorchFromDropped(PlayerManager Manager)
+        {
+            if (Manager == null || Manager.ActiveInteraction == null || ModMain.Client == null) { return false; }
+            if (Manager.m_ItemInHands == null || Manager.m_ItemInHands.m_TorchItem == null) { return false; }
+
+            TorchItem Held = Manager.m_ItemInHands.m_TorchItem;
+            GameObject OBJ = Manager.ActiveInteraction.GetInteractiveObject();
+            if (OBJ == null || !Held.CanBeLit()) { return false; }
+
+            Comps.DroppedGearVisual Dropped = OBJ.GetComponent<Comps.DroppedGearVisual>();
+            if (Dropped == null || Dropped.m_Style != 1 || ModMain.Client.m_LastServerTime >= Dropped.m_FinishProcessAt) { return false; }
+            if (OBJ.GetComponent<TorchItem>() == null && OBJ.GetComponent<FlareItem>() == null) { return false; }
+
+            if (!Held.IsSetToIgniteAfterDelay())
+            {
+                Held.IgniteDelayed(1f, Held.m_IgniteAudio, false);
+            }
+            return true;
+        }
+
+        [HarmonyLib.HarmonyPatch(typeof(TorchItem), "AttemptToLight")]
+        private static class TorchItem_AttemptToLight
+        {
+            internal static bool Prefix(TorchItem __instance)
+            {
+                if (!ModMain.IsMultiplayer()) { return true; }
+
+                return !TryLightHeldTorchFromDropped(GameManager.GetPlayerManagerComponent());
+            }
+        }
+
         [HarmonyLib.HarmonyPatch(typeof(PlayerManager), "InteractiveObjectsProcessAltFire")]
         public class PlayerManager_InteractiveObjectsProcessAltFire
         {
             internal static void Postfix(PlayerManager __instance)
             {
                 if (!ModMain.IsMultiplayer()) { return; }
+
+                if (TryLightHeldTorchFromDropped(__instance)) { return; }
 
                 if (__instance.ActiveInteraction != null)
                 {
@@ -851,6 +886,11 @@ namespace SkyCoopClient
                 }
                 if (gear.m_TorchItem)
                 {
+                    // Opening the inventory pauses a lit torch in the hands. It is still lit when dropped from there.
+                    if (gear.m_TorchItem.m_State == TorchState.Paused)
+                    {
+                        gear.m_TorchItem.m_State = TorchState.Burning;
+                    }
                     TimeFinishAt = ModMain.Client.m_LastServerTime + ((gear.m_TorchItem.GetModifiedBurnLifetimeMinutes() - gear.m_TorchItem.m_ElapsedBurnMinutes) / 60f);
                 }
 
@@ -895,7 +935,6 @@ namespace SkyCoopClient
                         case TorchState.Burning:
                             Style = 1;
                             break;
-                        case TorchState.Paused:
                         case TorchState.BurnedOut:
                         case TorchState.Wet:
                             Style = 2;
