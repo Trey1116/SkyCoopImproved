@@ -328,7 +328,11 @@ namespace SkyCoop
             MenuHook.s_LastMultiplayerWorldSeed = Seed;
             MenuHook.s_LastMultiplayerGameMode = SelectedMode;
 
-            int SaveIndex = MenuHook.FindSaveForSeed(Seed);
+            string ServerName = GetServerName();
+            MenuHook.s_CharacterServerName = ServerName;
+            MenuHook.s_CharacterSeed = Seed;
+
+            int SaveIndex = MenuHook.FindSaveForSeed(Seed, ServerName);
 
             if(SaveIndex != -1)
             {
@@ -385,6 +389,11 @@ namespace SkyCoop
                 }
                 MenuHook.SetMenuOverrideMode(MenuHook.SandboxMenuOverride.Multiplayer);
             }
+        }
+
+        public static string GetServerName()
+        {
+            return (Client != null ? Client.m_Config : new DataStr.ServerConfig()).m_ServerName;
         }
 
         public static string GetNickName()

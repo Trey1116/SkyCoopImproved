@@ -196,7 +196,7 @@ namespace SkyCoopClient
         public static void CheckSave()
         {
             int Seed = uConsole.GetInt();
-            MenuHook.FindSaveForSeed(Seed);
+            MenuHook.FindSaveForSeed(Seed, ModMain.GetServerName());
         }
 
         public static void RemovePleaseWait()

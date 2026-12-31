@@ -22,6 +22,10 @@ namespace SkyCoop
         public static string s_GameModeModeToHost = "Sandbox";
         public static string s_ServerNameToHost = "Nameless";
         public static SavingFlag s_SavingFlag = SavingFlag.None;
+        // Server of the character being played. Kept after disconnect, because the save made on leaving happens
+        // when the client is already disposed and its config is back to defaults.
+        public static string s_CharacterServerName = null;
+        public static int s_CharacterSeed = 0;
 
         public enum SandboxMenuOverride
         {
@@ -1074,15 +1078,24 @@ namespace SkyCoop
         {
             public static void Postfix(SaveGameSystem __instance, string name, string sceneSaveName)
             {
-                if (ModMain.IsMultiplayer())
+                if (TryGetCharacterSaveLabel(out string Label))
                 {
-                    if(GameManager.m_SceneTransitionData != null)
-                    {
-                        string Seed = GameManager.m_SceneTransitionData.m_GameRandomSeed.ToString();
-                        string ServerName = ModMain.Client.m_Config.m_ServerName;
-                        SkyCoop.Logger.Log($"SaveGame name {name} Seed {Seed} ServerName {ServerName}");
-                        SaveGameSlots.SetUserDefinedSlotName(name, $"{ServerName}_{Seed}");
-                    }
+                    SkyCoop.Logger.Log($"SaveGame name {name} label {Label}");
+                    SaveGameSlots.SetUserDefinedSlotName(name, Label);
+                }
+            }
+        }
+
+        // SetUserDefinedSlotName does nothing until the slot exists, so a new character's first save would be written unnamed.
+        // Staging the display name here lets the game write it together with that first save.
+        [HarmonyLib.HarmonyPatch(typeof(SaveGameSystem), "SaveInfoData")]
+        public class SaveGameSystem_SaveInfoData
+        {
+            public static void Postfix(SlotData slot)
+            {
+                if (slot != null && TryGetCharacterSaveLabel(out string Label))
+                {
+                    SaveGameSlots.SetSlotDisplayName(slot.m_InternalName, Label);
                 }
             }
         }
@@ -1112,23 +1125,43 @@ namespace SkyCoop
             }
         }
 
-        public static int FindSaveForSeed(int Seed)
+        public static bool TryGetCharacterSaveLabel(out string Label)
         {
-            SkyCoop.Logger.Log($"Looking for save with seed {Seed}");
+            Label = "";
+            // Seed check keeps singleplayer saves, made later in the same game session, from getting the server's name.
+            if (s_CharacterServerName == null || GameManager.m_SceneTransitionData == null
+                || GameManager.m_SceneTransitionData.m_GameRandomSeed != s_CharacterSeed)
+            {
+                return false;
+            }
+            Label = SaveLabels.Build(s_CharacterServerName, s_CharacterSeed);
+            return true;
+        }
+
+        public static int FindSaveForSeed(int Seed, string ServerName)
+        {
+            SkyCoop.Logger.Log($"Looking for save {SaveLabels.Build(ServerName, Seed)}");
+
+            // The list is cached and can be older than the character's last save when rejoining without a game restart.
+            SaveGameSlotHelper.RefreshSaveSlots(SaveSlotType.SANDBOX, true);
+
             int numSaveSlots = SaveGameSlotHelper.GetNumSaveSlots(SaveSlotType.SANDBOX);
+            List<SaveLabels.Entry> Saves = new List<SaveLabels.Entry>();
 
             for (int i = 0; i < numSaveSlots; i++)
             {
                 SaveSlotInfo saveSlotInfo = SaveGameSlotHelper.GetSaveSlotInfo(SaveSlotType.SANDBOX, i);
-                if(saveSlotInfo != null)
-                {
-                    if(saveSlotInfo.m_UserDefinedName.EndsWith(Seed.ToString()))
-                    {
-                        return i;
-                    }
-                }
+                // Empty entries are kept, so positions in the list stay equal to slot indexes.
+                Saves.Add(saveSlotInfo != null
+                    ? new SaveLabels.Entry(saveSlotInfo.m_UserDefinedName, saveSlotInfo.m_Timestamp.Ticks)
+                    : new SaveLabels.Entry("", 0));
             }
-            return -1;
+
+            int Index = SaveLabels.Find(Saves, ServerName, Seed);
+            SkyCoop.Logger.Log(Index != SaveLabels.NotFound
+                ? $"Found save {Saves[Index].Name} in slot {Index}"
+                : $"No save found among {numSaveSlots}: {string.Join(", ", Saves.Select(Save => Save.Name))}");
+            return Index;
         }
     }
 }
