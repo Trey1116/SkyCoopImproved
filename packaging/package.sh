@@ -8,7 +8,7 @@ packages=${NUGET_PACKAGES:-$HOME/.nuget/packages}
 mkdir -p "$out/Mods"
 cp Output/Release/SkyCoopClient.dll Output/Release/SkyCoopServer.dll "$out/Mods/"
 cp LICENSE packaging/Install.ps1 "$out/"
-sed -e "s|@REPO@|${GITHUB_REPOSITORY:-a local copy}|" -e "s|@COMMIT@|$(git rev-parse HEAD)|" \
+sed -e "s|@REPO@|${GITHUB_REPOSITORY:-a local copy}|g" -e "s|@COMMIT@|$(git rev-parse HEAD)|" \
     packaging/README.txt > "$out/README.txt"
 
 (cd "$out" && sha256sum Mods/*.dll > SHA256SUMS.txt)

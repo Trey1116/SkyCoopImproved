@@ -16,6 +16,13 @@ INSTALL (both players, from the same zip)
    your original DLLs to TheLongDark\SkyCoop-original-dlls, then installs.
 3. Compare the two hashes it prints with the other player's. They must match.
 
+AUTOMATIC UPDATES
+Joining a host that runs a newer release downloads that release from
+@REPO@, backs up your saves and replaces the two DLLs.
+Restart the game afterwards. The DLLs it replaced are kept in
+TheLongDark\SkyCoop-previous-dlls. To turn it off: Options, Mod Settings,
+Sky Co-op: Reborn, "Update automatically when joining".
+
 SWAP BACK (both players)
 Run the same command with -Restore on the end. It puts the original DLLs back.
 It does not touch your saves. To undo save changes too, close the game, rename

@@ -173,6 +173,7 @@ namespace SkyCoop
             {
                 Logger.Log(ConsoleColor.Red, "Disconnected: " + message.Reason);
 
+                bool OtherBuild = UpdateOnJoin.TryGetHostBuild(message, out int HostBuild);
                 string Message = "Unknown reason";
 
                 if (message.Reason == DisconnectReason.RemoteConnectionClose)
@@ -241,7 +242,14 @@ namespace SkyCoop
                 Dispose();
                 ModMain.Client = new Client();
                 MenuHook.RemovePleaseWait();
-                MenuHook.OnDisconnected(Message);
+                if (OtherBuild)
+                {
+                    UpdateOnJoin.OnHostHasOtherBuild(HostBuild);
+                }
+                else
+                {
+                    MenuHook.OnDisconnected(Message);
+                }
                 if (uConsole.m_Instance == null)
                 {
                     DebugConsole.ReimplementConsole();
@@ -356,7 +364,10 @@ namespace SkyCoop
             try
             {
                 m_Instance.Start();
-                m_MyEndPoint = m_Instance.Connect(ip, port, key);
+                NetDataWriter Request = new NetDataWriter();
+                Request.Put(key);
+                Request.Put(ModBuild.Number); // Hosts without the updater ignore this.
+                m_MyEndPoint = m_Instance.Connect(ip, port, Request);
             }
             catch (Exception e)
             {

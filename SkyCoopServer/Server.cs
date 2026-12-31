@@ -24,6 +24,7 @@ namespace SkyCoopServer
         public string m_NextGameModeName = "";
         public List<DataStr.MinimalPlayersAndGameMode> m_AvailableGameModes = new List<DataStr.MinimalPlayersAndGameMode>();
         public bool m_TimePaused = false;
+        private readonly HashSet<NetPeer> m_PeersWithoutBuild = new HashSet<NetPeer>();
 
         // Data Sync Instances
         public PlayersDataManager m_PlayersData;
@@ -695,14 +696,44 @@ namespace SkyCoopServer
 
             m_Listener.ConnectionRequestEvent += request =>
             {
-                if (m_Instance.ConnectedPeersCount < maxPlayers)
-                    request.AcceptIfKey(key);
-                else
+                if (m_Instance.ConnectedPeersCount >= maxPlayers || !request.Data.TryGetString(out string clientKey) || clientKey != key)
+                {
                     request.Reject();
+                    return;
+                }
+
+                // Builds without the updater send nothing after the key.
+                bool hasBuild = request.Data.TryGetInt(out int clientBuild);
+
+                if (hasBuild && clientBuild != ModBuild.Number && clientBuild != 0 && ModBuild.Number != 0)
+                {
+                    Logger.Log(ConsoleColor.Yellow, $"[Server] Refused {request.RemoteEndPoint}, they have build {clientBuild} and we have {ModBuild.Number}");
+                    NetDataWriter writer = new NetDataWriter();
+                    writer.Put(ModBuild.c_RejectMarker);
+                    writer.Put(ModBuild.Number);
+                    request.Reject(writer);
+                    return;
+                }
+
+                NetPeer accepted = request.Accept();
+                if (!hasBuild && ModBuild.Number != 0)
+                {
+                    m_PeersWithoutBuild.Add(accepted);
+                }
             };
 
             m_Listener.PeerConnectedEvent += peer =>
             {
+                if (m_PeersWithoutBuild.Contains(peer))
+                {
+                    // Older builds only show a reason if they were let in first and then disconnected.
+                    Logger.Log(ConsoleColor.Yellow, $"[Server] Disconnecting {peer}, their build is from before automatic updates");
+                    NetDataWriter writer = new NetDataWriter();
+                    writer.Put($"The host runs Sky Co-op build {ModBuild.Number}. Install it from {ModBuild.c_ReleasesPage}");
+                    peer.Disconnect(writer);
+                    return;
+                }
+
                 Logger.Log(ConsoleColor.Green, $"[Server] We got connection: {peer} assigned them as {peer.Id}");
                 ServerSend.Welcome(peer, peer.Id);
             };
@@ -710,6 +741,11 @@ namespace SkyCoopServer
             m_Listener.PeerDisconnectedEvent += (peer, message) =>
             {
                 Logger.Log(ConsoleColor.Red, $"[GameServer] Client {peer.Id} disconnected {message.Reason.ToString()}");
+
+                if (m_PeersWithoutBuild.Remove(peer))
+                {
+                    return; // They never became a player.
+                }
 
                 m_PlayersData.OnPlayerDisconnect(peer.Id);
             };
