@@ -18,6 +18,10 @@ namespace SkyCoop
     {
         public static float s_LastInventoryActionDurationSeconds = 0;
         public static float s_LastCraftActionDurationSeconds = 0;
+
+        // Real seconds that m_ElapsedProgressBarSeconds is currently counting towards while reading.
+        private static float s_ReadDurationSeconds = 0;
+        private static bool s_ReadingAccelerated = false;
         
         public struct BlueprintOverrideData
         {
@@ -482,13 +486,10 @@ namespace SkyCoop
                 TimeOfDay timeOfDayComponent = GameManager.GetTimeOfDayComponent();
                 __instance.m_DayLengthScaleBeforeRepair = timeOfDayComponent.GetDayLengthScale();
 
-                float RealTimeSeconds = (__instance.m_HoursToRead * 60) / 12;
+                // Always start at normal speed, SpeedUp() takes over once every player is ready.
+                s_ReadDurationSeconds = GetReadDurationSeconds(__instance, false);
+                __instance.m_ProgressBarTimeSeconds = s_ReadDurationSeconds;
 
-                __instance.m_ProgressBarTimeSeconds = RealTimeSeconds;
-
-                //timeOfDayComponent.Accelerate(RealTimeSeconds * 1.003f, (float)__instance.m_HoursToRead / 60f, true);
-
-                //__instance.m_TimeAccelerated = true;
                 __instance.m_ProgressBarAudio = GameAudioManager.PlaySound(readAudio, InterfaceManager.GetSoundEmitter());
 
                 Panel_Inventory Panel = InterfaceManager.GetPanel<Panel_Inventory>();
@@ -510,14 +511,7 @@ namespace SkyCoop
 
                 if (__instance.IsReading())
                 {
-                    float RealTimeSeconds = (__instance.m_HoursToRead * 60) / 12;
-
-                    //if (SleepHook.s_LastEveryoneIsSleeping)
-                    //{
-                    //    RealTimeSeconds = RealTimeSeconds / (float)DataStr.c_SpeedUpTimeScale;
-                    //}
-
-                    __instance.m_ProgressBarTimeSeconds = RealTimeSeconds;
+                    ApplyReadDuration(__instance);
                 }
             }
         }
@@ -532,6 +526,8 @@ namespace SkyCoop
                 {
                     return false;
                 }
+                // When accelerated, one frame can overshoot the short progress bar by a lot, never give more than was selected.
+                normalizedProgress = Mathf.Clamp01(normalizedProgress);
                 __instance.m_GearItem.m_ResearchItem.Read((normalizedProgress * __instance.m_HoursToRead) / 60);
                 __instance.SetReadInProgress(false);
                 if (__instance.m_GearItem.m_ResearchItem.IsResearchComplete())
@@ -569,10 +565,72 @@ namespace SkyCoop
             }
         }
 
+        private static float GetReadDurationSeconds(Panel_Inventory_Examine Panel, bool Accelerated)
+        {
+            // In multiplayer m_HoursToRead holds minutes. One real second is 12 in-game seconds.
+            float RealTimeSeconds = (Panel.m_HoursToRead * 60) / 12f;
+
+            return Accelerated ? RealTimeSeconds / (float)DataStr.c_SpeedUpTimeScale : RealTimeSeconds;
+        }
+
+        // Moves the reading progress bar to the duration of the current speed, keeping the fraction already read.
+        // Progress comes from our own duration and not from the HUD slider, because the HUD popup isn't active while reading.
+        private static void ApplyReadDuration(Panel_Inventory_Examine Panel)
+        {
+            float Duration = GetReadDurationSeconds(Panel, s_ReadingAccelerated);
+
+            if (s_ReadDurationSeconds > 0 && s_ReadDurationSeconds != Duration)
+            {
+                Panel.m_ElapsedProgressBarSeconds = Duration * Mathf.Clamp01(Panel.m_ElapsedProgressBarSeconds / s_ReadDurationSeconds);
+            }
+            s_ReadDurationSeconds = Duration;
+            Panel.m_ProgressBarTimeSeconds = Duration;
+        }
+
+        private static void SetReadingAccelerated(Panel_Inventory_Examine Panel, bool Accelerated)
+        {
+            if (s_ReadingAccelerated == Accelerated)
+            {
+                return;
+            }
+            s_ReadingAccelerated = Accelerated;
+
+            ApplyReadDuration(Panel);
+            // Same rate as the server clock, so local needs match the time that really passes.
+            GameManager.GetTimeOfDayComponent().SetDayLengthScale(Accelerated ? 1f / (float)DataStr.c_SpeedUpTimeScale : 1f);
+            SkyCoop.Logger.Log(Accelerated ? "Reading speedup" : "Reading slowdown");
+        }
+
+        // Reading never sets m_TimeAccelerated, so the game won't restore the time scale when it's finished, cancelled or interrupted.
+        public static void RestoreTimeAfterReading()
+        {
+            if (!s_ReadingAccelerated)
+            {
+                return;
+            }
+
+            Panel_Inventory_Examine Panel = InterfaceManager.GetPanel<Panel_Inventory_Examine>();
+            if (ModMain.IsMultiplayer() && Panel && Panel.isActiveAndEnabled && Panel.IsReading())
+            {
+                return;
+            }
+
+            s_ReadingAccelerated = false;
+            if (GameManager.m_TimeOfDay)
+            {
+                GameManager.m_TimeOfDay.SetDayLengthScale(1f);
+            }
+            SkyCoop.Logger.Log("Reading finished, time scale restored");
+        }
+
         public static void SpeedUp()
         {
             Panel_Inventory_Examine Panel = InterfaceManager.GetPanel<Panel_Inventory_Examine>();
-            if (Panel && Panel.m_ActionInProgressWindow.activeSelf)
+            if (Panel && Panel.IsReading())
+            {
+                SetReadingAccelerated(Panel, true);
+            }
+            else if (Panel && Panel.m_ActionInProgressWindow.activeSelf)
             {
                 Panel_HUD HUD = InterfaceManager.GetPanel<Panel_HUD>();
 
@@ -594,20 +652,6 @@ namespace SkyCoop
                                     Panel.m_ElapsedProgressBarSeconds = Panel.m_ProgressBarTimeSeconds * CurrentProgress;
                                     SkyCoop.Logger.Log($"Panel_Inventory_Examine speedup");
                                 }
-                            }
-                            else
-                            {
-                                //float ReadingMinutes = Panel.m_HoursToRead;
-                                //float RealTimeSeconds = (ReadingMinutes * 60) / 12;
-                                //if (Panel.m_ProgressBarTimeSeconds != RealTimeSeconds / (float)DataStr.c_SpeedUpTimeScale)
-                                //{
-                                //    float CurrentProgress = HUD.m_AccelTimePopup.m_Slider.value;
-
-                                //    GameManager.GetTimeOfDayComponent().Accelerate(DataStr.c_SpeedUpRealSecondsDuration, DataStr.c_SpeedUpHours);
-                                //    Panel.m_ProgressBarTimeSeconds = RealTimeSeconds / (float)DataStr.c_SpeedUpTimeScale;
-                                //    Panel.m_ElapsedProgressBarSeconds = Panel.m_ProgressBarTimeSeconds * CurrentProgress;
-                                //    SkyCoop.Logger.Log($"Reading speedup");
-                                //}
                             }
                         }
                     }
@@ -650,7 +694,11 @@ namespace SkyCoop
             }
             
             Panel_Inventory_Examine Panel = InterfaceManager.GetPanel<Panel_Inventory_Examine>();
-            if (Panel && Panel.m_ActionInProgressWindow.activeSelf)
+            if (Panel && Panel.IsReading())
+            {
+                SetReadingAccelerated(Panel, false);
+            }
+            else if (Panel && Panel.m_ActionInProgressWindow.activeSelf)
             {
                 Panel_HUD HUD = InterfaceManager.GetPanel<Panel_HUD>();
 
@@ -674,20 +722,6 @@ namespace SkyCoop
                                     Panel.m_ElapsedProgressBarSeconds = Panel.m_ProgressBarTimeSeconds * CurrentProgress;
                                     SkyCoop.Logger.Log($"Panel_Inventory_Examine slowdown");
                                 }
-                            }
-                            else
-                            {
-                                //float ReadingMinutes = Panel.m_HoursToRead;
-                                //float RealTimeSeconds = ((ReadingMinutes * 60) / 12) * 1.003f;
-                                //if (Panel.m_ProgressBarTimeSeconds != RealTimeSeconds)
-                                //{
-                                //    float CurrentProgress = HUD.m_AccelTimePopup.m_Slider.value;
-
-                                //    Panel.m_ProgressBarTimeSeconds = RealTimeSeconds;
-                                //    Panel.m_ElapsedProgressBarSeconds = Panel.m_ProgressBarTimeSeconds * CurrentProgress;
-                                //    GameManager.GetTimeOfDayComponent().SetDayLengthScale(1f);
-                                //    SkyCoop.Logger.Log($"Reading slowdown");
-                                //}
                             }
                         }
                     }
