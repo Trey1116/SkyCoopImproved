@@ -192,7 +192,7 @@ namespace SkyCoop
                     }
                     if (gi.m_TorchItem)
                     {
-                        if (Style == 0)
+                        if (Style == 1)
                         {
                             if (ModMain.Client.m_LastServerTime > TimeFinishAt)
                             {

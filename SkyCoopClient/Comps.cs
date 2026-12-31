@@ -1006,6 +1006,10 @@ namespace SkyCoop
             public Rigidbody m_Rigidbody;
             public bool m_CanDamage = true;
             public bool m_SendThrown = false;
+            // How long the item has to stay still before it counts as landed. A freshly released item has
+            // no speed until the next physics step, and a thrown one stops for a moment at the top of its arc.
+            private const float c_SettleTime = 0.25f;
+            private float m_StillFor = 0;
 
 
             public bool IsThrown()
@@ -1035,11 +1039,21 @@ namespace SkyCoop
                     {
                         Gi.enabled = false;
                     }
-                    ClientSend.SendProjectileThrow(transform.position, transform.rotation, gameObject.name, m_Rigidbody.velocity, m_Rigidbody.angularVelocity, 0);
+                    // For torches the last value tells other players if it is lit.
+                    float Lit = m_TorchItem && m_TorchItem.IsBurning() ? 1 : 0;
+                    ClientSend.SendProjectileThrow(transform.position, transform.rotation, gameObject.name, m_Rigidbody.velocity, m_Rigidbody.angularVelocity, Lit);
                 }
                 if (m_Rigidbody && (m_Rigidbody.isKinematic || m_Rigidbody.velocity.magnitude < 0.09f))
                 {
-                    if (m_SendThrown && GetComponent<OtherPlayerBullet>() == null)
+                    m_StillFor += Time.deltaTime;
+                    if (m_StillFor < c_SettleTime)
+                    {
+                        return;
+                    }
+
+                    // Not only thrown items: the game also releases a lit torch or flare this way when it leaves
+                    // the hands without a throw, for example when another item is equipped.
+                    if (GetComponent<OtherPlayerBullet>() == null)
                     {
                         if (ModMain.Client != null && ModMain.Client.m_Rules.m_CanDropItems)
                         {
@@ -1047,6 +1061,10 @@ namespace SkyCoop
                         }
                     }
                     UnityEngine.Object.Destroy(gameObject);
+                }
+                else
+                {
+                    m_StillFor = 0;
                 }
             }
         }
