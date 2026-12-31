@@ -181,6 +181,10 @@ namespace SkyCoop
 
         public static bool IsCurrentWorking()
         {
+            if (LongActionHook.IsWorking())
+            {
+                return true;
+            }
             Panel_Inventory_Examine Panel_Inventory_Examine = InterfaceManager.GetPanel<Panel_Inventory_Examine>();
             if (Panel_Inventory_Examine)
             {
