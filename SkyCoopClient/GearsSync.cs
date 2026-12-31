@@ -840,6 +840,11 @@ namespace SkyCoopClient
 
                 if (gear.m_FlareItem)
                 {
+                    // A paused flare is lit but put away, so it is dropped as a lit one.
+                    if (gear.m_FlareItem.m_State == FlareState.Paused)
+                    {
+                        gear.m_FlareItem.m_State = FlareState.Burning;
+                    }
                     TimeFinishAt = ModMain.Client.m_LastServerTime + ((gear.m_FlareItem.GetModifiedBurnLifetimeMinutes()-gear.m_FlareItem.m_ElapsedBurnMinutes) / 60f);
                     //SkyCoop.Logger.Log(ConsoleColor.Green, $"m_LastServerTime {ModMain.Client.m_LastServerTime} gear.m_FlareItem.m_ElapsedBurnMinutes {gear.m_FlareItem.m_ElapsedBurnMinutes} FinishAt {TimeFinishAt}");
                 }
@@ -870,7 +875,6 @@ namespace SkyCoopClient
                         case FlareState.Burning:
                             Style = 1;
                             break;
-                        case FlareState.Paused:
                         case FlareState.BurnedOut:
                         case FlareState.Wet:
                             Style = 2;
@@ -1700,7 +1704,8 @@ namespace SkyCoopClient
                 if (!ModMain.IsMultiplayer()) { return true; }
 
                 Comps.DroppedGearVisual Dropped = __instance.gameObject.GetComponent<Comps.DroppedGearVisual>();
-                if (Dropped)
+                // An unlit flare keeps its time.
+                if (Dropped && Dropped.m_Style != 0)
                 {
                     if(ModMain.Client != null && ModMain.Client.m_IsReady)
                     {
