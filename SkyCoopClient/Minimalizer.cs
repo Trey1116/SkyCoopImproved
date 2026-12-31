@@ -93,6 +93,7 @@ namespace SkyCoopClient
                     }
                 }
                 s_FramesDelayBeforeSendNewScene = 2;
+                LightingReport.OnSceneLoaded();
             }
         }
         [HarmonyLib.HarmonyPatch(typeof(PrefabSpawn), "SpawnObject")]
