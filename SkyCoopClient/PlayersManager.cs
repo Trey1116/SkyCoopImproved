@@ -396,9 +396,11 @@ namespace SkyCoop
                                     }
                                 }
                             }
-                            if (m_LocalPlayerData.m_GearName != HoldingGear)
+                            int GearVariant = GearLights.GetState(Gi);
+                            if (m_LocalPlayerData.m_GearName != HoldingGear || m_LocalPlayerData.m_GearVariant != GearVariant)
                             {
                                 m_LocalPlayerData.m_GearName = HoldingGear;
+                                m_LocalPlayerData.m_GearVariant = GearVariant;
                                 ClientSend.SendHoldingGear(HoldingGear, m_LocalPlayerData.m_GearVariant);
                             }
                             if (m_LocalPlayerData.m_LastSentCrouch != PM.PlayerIsCrouched())
