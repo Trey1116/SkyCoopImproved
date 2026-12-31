@@ -19,6 +19,7 @@ namespace SkyCoopClient
     {        
         private static string s_PickUpRequestGUID = ""; // Stunned animal we asked the server about
         private static bool s_PickingUp = false;
+        private static string s_HeldGUID = ""; // Set when we pick it up, cleared when it is released
         private static HashSet<string> s_Taken = new HashSet<string>(); // Killed in our hands, the server may not know it yet
 
         public static bool IsTaken(string GUID)
@@ -29,6 +30,7 @@ namespace SkyCoopClient
         public static void OnSceneUnload()
         {
             s_PickUpRequestGUID = "";
+            s_HeldGUID = "";
             s_Taken.Clear();
         }
 
@@ -39,7 +41,25 @@ namespace SkyCoopClient
                 return "";
             }
             Comps.BaseAiHook Hook = Item.GetComponent<Comps.BaseAiHook>();
-            return Hook && !Hook.m_IsActor ? Hook.m_GUID : "";
+            // The game may call the same methods for an animal that was shot, that one has to leave a carcass
+            return Hook && !Hook.m_IsActor && Hook.m_GUID == s_HeldGUID ? Hook.m_GUID : "";
+        }
+
+        public static void OnReleased(string GUID)
+        {
+            if (s_HeldGUID == GUID)
+            {
+                s_HeldGUID = "";
+            }
+        }
+
+        private static void OnReleased(WildlifeItem Item)
+        {
+            Comps.BaseAiHook Hook = Item.GetComponent<Comps.BaseAiHook>();
+            if (Hook)
+            {
+                OnReleased(Hook.m_GUID);
+            }
         }
 
         private static void ReportTaken(string GUID)
@@ -75,6 +95,7 @@ namespace SkyCoopClient
                 s_PickingUp = true;
                 try
                 {
+                    s_HeldGUID = GUID;
                     Hook.m_Item.PickupWildlifeItem();
                 }
                 finally
@@ -497,6 +518,22 @@ namespace SkyCoopClient
                 s_PickUpRequestGUID = Hook.m_GUID;
                 ClientSend.SendTryInteract(Hook.m_GUID);
                 return false;
+            }
+        }
+        [HarmonyLib.HarmonyPatch(typeof(WildlifeItem), "OnReleased")]
+        private static class WildlifeItem_OnReleased
+        {
+            private static void Postfix(WildlifeItem __instance)
+            {
+                OnReleased(__instance);
+            }
+        }
+        [HarmonyLib.HarmonyPatch(typeof(WildlifeItem), "DoImmediateRelease")]
+        private static class WildlifeItem_DoImmediateRelease
+        {
+            private static void Postfix(WildlifeItem __instance)
+            {
+                OnReleased(__instance);
             }
         }
         // Which one of these two runs first is up to the game, the second one is ignored
