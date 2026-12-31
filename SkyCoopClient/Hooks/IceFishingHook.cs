@@ -185,7 +185,7 @@ namespace SkyCoopClient
         private static void PlaceTipup(IceFishingHole Hole, IceHoleState State, float ElapsedMinutes)
         {
             SerializedTackle Tipup = ReadGear(State.TipupAsset, State.TipupData);
-            GearItem Gear = Tipup != null ? GearItem.InstantiateAndDeserializeGearItem(Tipup.m_AssetReference, Tipup.m_GearItemData, Hole.transform, false, false) : null;
+            GearItem Gear = Tipup != null ? GearItem.InstantiateAndDeserializeGearItem(Tipup.m_AssetReference, Tipup.m_GearItemData, Hole.transform) : null;
             if (!Gear)
             {
                 SkyCoop.Logger.Log($"[IceFishingHook] Failed to create the tip-up of {State.GUID}");
