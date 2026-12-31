@@ -899,6 +899,11 @@ namespace SkyCoopClient
                     }
                 }
 
+                if (gear.m_KeroseneLampItem)
+                {
+                    GearLights.GetLampDropState(gear.m_KeroseneLampItem, ModMain.Client.m_LastServerTime, out Style, out TimeFinishAt);
+                }
+
                 Vector3 v3 = gear.gameObject.transform.position;
                 Quaternion rot = gear.gameObject.transform.rotation;
 
@@ -1089,6 +1094,13 @@ namespace SkyCoopClient
                     GearComp.m_DroppedTime = Data.m_DroppedTime;
                     GearComp.m_FinishProcessAt = Data.m_FinishProcessTime;
 
+                    Comps.RemoteGearLight GearLight = GearLights.Attach(GearObject, Data.m_GearName, false);
+                    if (GearLight)
+                    {
+                        GearLight.m_State = Data.m_Style;
+                        GearLight.m_FinishAt = Data.m_FinishProcessTime;
+                    }
+
                     GearsSync.ApplyTextureDoner(GearObject);
 
                     PdidTable.RuntimeRegister(GUIDObj, Data.m_GUID);
@@ -1122,6 +1134,13 @@ namespace SkyCoopClient
                 }
                 GearComp.m_DroppedTime = Data.m_DroppedTime;
                 GearComp.m_FinishProcessAt = Data.m_FinishProcessTime;
+
+                Comps.RemoteGearLight GearLight = GearComp.GetComponent<Comps.RemoteGearLight>();
+                if (GearLight)
+                {
+                    GearLight.m_State = Data.m_Style;
+                    GearLight.m_FinishAt = Data.m_FinishProcessTime;
+                }
             }
         }
 
