@@ -277,6 +277,7 @@ namespace SkyCoop
         public void Dispose()
         {
             m_IsReady = false;
+            StaminaFix.ClearUnlimitedSprint();
 
             if(m_Instance != null)
             {

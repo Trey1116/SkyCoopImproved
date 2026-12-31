@@ -55,6 +55,7 @@ namespace SkyCoop
 
             ApplyConfig(CFG);
             ApplyRules(Rules);
+            StaminaFix.ClearUnlimitedSprint();
 
             PlayersManager.DestoryPlayers();
             PlayersManager.InitilizePlayers(CFG.m_MaxPlayers);
@@ -886,6 +887,7 @@ namespace SkyCoop
             {
                 Uni.SetElapsedHours(ElapsedInGameHours);
                 Uni.SetNormalizedTime(NormalizedTOD);
+                StaminaFix.ClearStimFromFuture(ElapsedInGameHours);
             }
 
             if(ModMain.Client != null && ModMain.Client.m_IsReady)
