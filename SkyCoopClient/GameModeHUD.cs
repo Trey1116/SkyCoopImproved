@@ -1,5 +1,6 @@
 ﻿using Il2Cpp;
 using SkyCoop;
+using SkyCoopServer;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -177,7 +178,7 @@ namespace SkyCoopClient
             {
                 if (__instance.m_ExperimentalBuildLabel)
                 {
-                    __instance.m_ExperimentalBuildLabel.text = $"{BuildInfo.ModName} {BuildInfo.ModVersion}";
+                    __instance.m_ExperimentalBuildLabel.text = $"{BuildInfo.ModName} {BuildInfo.ModVersion} build {ModBuild.Number}";
                     __instance.m_ExperimentalBuildLabel.gameObject.SetActive(ModMain.IsMultiplayer());
                 }
             }

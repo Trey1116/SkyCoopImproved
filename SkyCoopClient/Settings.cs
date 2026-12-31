@@ -83,6 +83,10 @@ namespace SkyCoopClient
         [Description("SC_Settings_CookingPassTimeDescription")]
         public bool m_CookingPassTime = true;
 
+        [Name("Update automatically when joining")]
+        [Description("If the host runs a newer build, download that build from github.com/Trey1116/SkyCoopImproved and install it. Your saves are backed up first, and the game needs a restart.")]
+        public bool m_AutoUpdate = true;
+
         //[Name("Max players")]
         //[Description("How many players can connect to the server.")]
         //[Slider(2, 32)]
