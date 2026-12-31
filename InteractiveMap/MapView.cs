@@ -22,6 +22,7 @@ internal sealed class MapView
     private RawImage? m_Picture;
     private RawImage? m_PlayerMarker;
     private Text? m_Title, m_Hint;
+    private RawImage? m_TitlePlate, m_HintPlate;
     private Texture2D? m_Arrow, m_Door;
     private readonly List<RawImage> m_TeammateMarkers = new();
 
@@ -141,15 +142,15 @@ internal sealed class MapView
         while (m_TeammateMarkers.Count < teammates.Count)
         {
             m_TeammateMarkers.Add(Picture("Teammate", m_Arrow!, s_Teammate));
-            m_PlayerMarker!.transform.SetAsLastSibling();
+            StackTopLayers();
         }
         for (int i = 0; i < m_TeammateMarkers.Count; i++)
         {
             DrawMarker(m_TeammateMarkers[i], i < teammates.Count ? teammates[i] : null, scale * 0.8f);
         }
 
-        PlaceText(m_Title!, scale, 34, -28 * scale, 48);
-        PlaceText(m_Hint!, scale, 18, -Screen.height + 40 * scale, 28);
+        PlaceText(m_Title!, m_TitlePlate!, scale, 34, -20 * scale, 56);
+        PlaceText(m_Hint!, m_HintPlate!, scale, 18, -Screen.height + 44 * scale, 34);
     }
 
     private void DrawMarker(RawImage image, Marker? marker, float scale)
@@ -172,12 +173,14 @@ internal sealed class MapView
         rect.anchoredPosition = new Vector2((float)x, (float)y);
     }
 
-    private static void PlaceText(Text text, float scale, float size, float top, float height)
+    private static void PlaceText(Text text, RawImage plate, float scale, float size, float top, float height)
     {
         int fontSize = Mathf.RoundToInt(size * scale);
         if (text.fontSize != fontSize) { text.fontSize = fontSize; }
         text.rectTransform.sizeDelta = new Vector2(Screen.width, height * scale);
         text.rectTransform.anchoredPosition = new Vector2(0, top);
+        plate.rectTransform.sizeDelta = new Vector2(text.preferredWidth + 40 * scale, height * scale);
+        plate.rectTransform.anchoredPosition = new Vector2(0, top);
     }
 
     private void Create()
@@ -211,10 +214,21 @@ internal sealed class MapView
         m_Picture = Picture("Map", null, Color.white);
         m_PlayerMarker = Picture("Player", m_Arrow, s_Player);
         Font font = Font.CreateDynamicFontFromOSFont("Arial", 32);
+        m_TitlePlate = Plate("Title plate");
+        m_HintPlate = Plate("Hint plate");
         m_Title = Label("Title", font);
         m_Hint = Label("Hint", font);
-        // Markers stay under the text, which is drawn last.
         m_Root.SetActive(false);
+    }
+
+    /// <summary>Teammates go under the player, and all markers go under the text.</summary>
+    private void StackTopLayers()
+    {
+        m_PlayerMarker!.transform.SetAsLastSibling();
+        m_TitlePlate!.transform.SetAsLastSibling();
+        m_HintPlate!.transform.SetAsLastSibling();
+        m_Title!.transform.SetAsLastSibling();
+        m_Hint!.transform.SetAsLastSibling();
     }
 
     private static Il2CppReferenceArray<Il2CppSystem.Type> Types(params Il2CppSystem.Type[] types) => new(types);
@@ -228,6 +242,14 @@ internal sealed class MapView
         image.color = colour;
         image.raycastTarget = false;
         return image;
+    }
+
+    /// <summary>A dark box that keeps text readable on top of the map.</summary>
+    private RawImage Plate(string name)
+    {
+        RawImage plate = Picture(name, null, new Color32(12, 14, 16, 200));
+        plate.rectTransform.anchorMin = plate.rectTransform.anchorMax = plate.rectTransform.pivot = new Vector2(0.5f, 1);
+        return plate;
     }
 
     private Text Label(string name, Font font)
