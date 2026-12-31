@@ -25,6 +25,7 @@ namespace SkyCoopClient
             SkyCoop.Logger.Log(ConsoleColor.DarkMagenta, "Start loading scenes...");
             if (ModMain.IsMultiplayer())
             {
+                CarcassesManager.OnSceneUnload();
                 ClientSend.SendNewScene("Empty");
             }
         }
@@ -1231,7 +1232,10 @@ namespace SkyCoopClient
             {
                 if (!ModMain.IsMultiplayer()) { return; }
 
-                __instance.enabled = false;
+                if (CarcassesManager.ShouldDisable(__instance))
+                {
+                    __instance.enabled = false;
+                }
             }
         }
         [HarmonyLib.HarmonyPatch(typeof(LifeAfterDeathManager), "DeserializeRecoveryCampsite")]
