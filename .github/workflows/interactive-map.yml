@@ -1,0 +1,39 @@
+name: Interactive Map
+
+on:
+  push:
+    branches: [reborn-v1-patched]
+    paths: ['InteractiveMap/**', '.github/workflows/interactive-map.yml']
+  pull_request:
+    paths: ['InteractiveMap/**', '.github/workflows/interactive-map.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: Test
+        run: dotnet run --project InteractiveMap/Tests
+      - name: Fetch ModSettings 2.2.6
+        run: |
+          mkdir -p dependencies
+          curl -fsSL --retry 3 -o dependencies/ModSettings.dll https://github.com/DigitalzombieTLD/ModSettings/releases/download/v2.2.6/ModSettings.dll
+          echo "2826e471091ab63ad2ea6ff500e4f4ed87825957f7e559058e0a69b534658f29  dependencies/ModSettings.dll" | sha256sum -c
+      - name: Build
+        run: |
+          dotnet build InteractiveMap/InteractiveMap.csproj -c Release -p:ContinuousIntegrationBuild=true
+          mkdir -p dist/Mods
+          cp InteractiveMap/bin/Release/net6.0/InteractiveMap.dll dist/Mods/
+          cp InteractiveMap/README.txt "dist/Interactive Map README.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: InteractiveMap-${{ github.sha }}
+          path: dist
+          if-no-files-found: error
