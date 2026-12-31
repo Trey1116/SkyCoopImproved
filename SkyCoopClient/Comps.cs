@@ -2,6 +2,7 @@
 using Harmony;
 using Il2Cpp;
 using Il2CppAK;
+using Il2CppInterop.Runtime.Attributes;
 using Il2CppInterop.Runtime.Injection;
 using Il2CppMS.Internal.Xml.XPath;
 using Il2CppRewired;
@@ -57,6 +58,7 @@ namespace SkyCoop
             ClassInjector.RegisterTypeInIl2Cpp<GearCookingVisual>();
             ClassInjector.RegisterTypeInIl2Cpp<CookingSlotVisual>();
             ClassInjector.RegisterTypeInIl2Cpp<BaseAiHook>();
+            ClassInjector.RegisterTypeInIl2Cpp<RemoteGearLight>();
         }
 
         public class UiButtonPressHook : MonoBehaviour
@@ -84,6 +86,154 @@ namespace SkyCoop
             public OtherPlayerGear(IntPtr ptr) : base(ptr) { }
             public string m_GearName = "";
             public NetworkPlayer.GearHandPose m_HandPose = 0; 
+        }
+        public class RemoteGearLight : MonoBehaviour
+        {
+            public RemoteGearLight(IntPtr ptr) : base(ptr) { }
+            public int m_State = GearLights.Unlit;
+            public float m_FinishAt = 0; // Server time in hours, 0 is never.
+            public bool m_Dropped = false;
+            public List<Light> m_GameLights = new List<Light>();
+
+            private readonly List<(GameObject Obj, int StateA, int StateB)> m_Effects = new List<(GameObject, int, int)>();
+            private Light m_Light = null;
+            private Light m_IndoorSource = null;
+            private Light m_OutdoorSource = null;
+            private float m_IndoorIntensity = 1;
+            private float m_OutdoorIntensity = 1;
+            private float m_DefaultRange = 12;
+            private float m_BaseIntensity = 1;
+            private float m_NextSourceCheck = 0;
+            private Vector3 m_LocalPosition = Vector3.zero;
+
+            [HideFromIl2Cpp]
+            public void AddEffect(GameObject Obj, int StateA, int StateB = int.MinValue)
+            {
+                if (Obj && Obj != gameObject)
+                {
+                    m_Effects.Add((Obj, StateA, StateB));
+                }
+            }
+
+            [HideFromIl2Cpp]
+            public void Setup(Light Indoor, float IndoorIntensity, Light Outdoor, float OutdoorIntensity, float DefaultRange, Transform PrefabRoot)
+            {
+                m_IndoorSource = Indoor;
+                m_OutdoorSource = Outdoor;
+                m_IndoorIntensity = PickIntensity(Indoor, IndoorIntensity);
+                m_OutdoorIntensity = PickIntensity(Outdoor, OutdoorIntensity);
+                m_DefaultRange = DefaultRange;
+
+                if (Indoor)
+                {
+                    m_LocalPosition = PrefabRoot.InverseTransformPoint(Indoor.transform.position);
+                }
+
+                GameObject LightObj = new GameObject("RemoteGearLight");
+                LightObj.transform.SetParent(transform, false);
+                m_Light = LightObj.AddComponent<Light>();
+                m_Light.enabled = false;
+            }
+
+            [HideFromIl2Cpp]
+            private static float PickIntensity(Light Source, float Intensity)
+            {
+                if (Intensity > 0.01f)
+                {
+                    return Intensity;
+                }
+                return Source && Source.intensity > 0.01f ? Source.intensity : 1;
+            }
+
+            public bool IsLit()
+            {
+                if (m_State != GearLights.Lit)
+                {
+                    return false;
+                }
+                return m_FinishAt <= 0 || ModMain.Client == null || ModMain.Client.m_LastServerTime < m_FinishAt;
+            }
+
+            // Indoor and outdoor lights differ in the game, and a held copy can go from one to the other.
+            private void ApplySource()
+            {
+                Weather Weather = GameManager.GetWeatherComponent();
+                bool Indoors = Weather && Weather.IsIndoorEnvironment();
+                Light Source = Indoors ? m_IndoorSource : m_OutdoorSource;
+
+                m_BaseIntensity = Indoors ? m_IndoorIntensity : m_OutdoorIntensity;
+                m_Light.type = LightType.Point;
+
+                if (Source)
+                {
+                    m_Light.color = Source.color;
+                    m_Light.range = Source.range > 1 ? Source.range : m_DefaultRange;
+                    m_Light.cullingMask = Source.cullingMask;
+                    m_Light.shadows = Source.shadows;
+                    m_Light.shadowStrength = Source.shadowStrength;
+                    m_Light.shadowBias = Source.shadowBias;
+                    m_Light.shadowNormalBias = Source.shadowNormalBias;
+                    m_Light.shadowNearPlane = Source.shadowNearPlane;
+                    m_Light.renderMode = Source.renderMode;
+                }
+                else
+                {
+                    m_Light.color = new Color(1, 0.62f, 0.33f, 1);
+                    m_Light.range = m_DefaultRange;
+                }
+            }
+
+            void LateUpdate()
+            {
+                if (m_Light == null)
+                {
+                    return;
+                }
+
+                bool Lit = IsLit();
+                int State = m_State == GearLights.Lit && !Lit ? GearLights.Spent : m_State;
+
+                foreach ((GameObject Obj, int StateA, int StateB) in m_Effects)
+                {
+                    if (Obj)
+                    {
+                        // Lamps have no spent look, they are just off.
+                        bool Show = State == StateA || State == StateB || (m_Dropped && State != GearLights.Lit && StateA == GearLights.Unlit);
+                        if (Obj.activeSelf != Show)
+                        {
+                            Obj.SetActive(Show);
+                        }
+                    }
+                }
+
+                // Ours replaces them, otherwise it could be twice as bright.
+                foreach (Light GameLight in m_GameLights)
+                {
+                    if (GameLight && GameLight.enabled)
+                    {
+                        GameLight.enabled = false;
+                    }
+                }
+
+                if (Lit)
+                {
+                    if (Time.time >= m_NextSourceCheck)
+                    {
+                        m_NextSourceCheck = Time.time + 1;
+                        ApplySource();
+                    }
+
+                    // Raised a bit on the ground, or most of the light goes into the floor.
+                    Vector3 Offset = m_Dropped ? Vector3.up * 0.15f : Vector3.zero;
+                    m_Light.transform.position = transform.TransformPoint(m_LocalPosition) + Offset;
+                    m_Light.intensity = m_BaseIntensity * (0.92f + (0.08f * Mathf.PerlinNoise(Time.time * 4, 0)));
+                }
+
+                if (m_Light.enabled != Lit)
+                {
+                    m_Light.enabled = Lit;
+                }
+            }
         }
         public class OtherPlayerBullet : MonoBehaviour
         {
@@ -1435,6 +1585,12 @@ namespace SkyCoop
                         {
                             m_Animator.SetInteger("Gear", (int)m_GearHandPose);
                         }
+
+                        RemoteGearLight GearLight = Gear.GetComponent<RemoteGearLight>();
+                        if (GearLight)
+                        {
+                            GearLight.m_State = GearVariant;
+                        }
                     }
                     
                     Gear.gameObject.SetActive(Gear.m_GearName == GearName);
@@ -1634,13 +1790,13 @@ namespace SkyCoop
 
                 AddPlaceholderHoldingGear(this, "GEAR_SprayPaintCanGlyphA");
 
-                AddPlaceholderHoldingGear(this, "GEAR_WoodMatches");
-                AddPlaceholderHoldingGear(this, "GEAR_PackMatches");
+                AddPlaceholderHoldingGear(this, "GEAR_WoodMatches", GearHandPose.Matches);
+                AddPlaceholderHoldingGear(this, "GEAR_PackMatches", GearHandPose.Matches);
 
                 AddPlaceholderHoldingGear(this, "GEAR_KeroseneLampB", GearHandPose.Lantern);
-                AddPlaceholderHoldingGear(this, "GEAR_BlueFlare");
-                AddPlaceholderHoldingGear(this, "GEAR_FlareA");
-                AddPlaceholderHoldingGear(this, "GEAR_Torch");
+                AddPlaceholderHoldingGear(this, "GEAR_BlueFlare", GearHandPose.GenericHold);
+                AddPlaceholderHoldingGear(this, "GEAR_FlareA", GearHandPose.GenericHold);
+                AddPlaceholderHoldingGear(this, "GEAR_Torch", GearHandPose.GenericHold);
 
                 AddPlaceholderHoldingGear(this, "GEAR_EmergencyStim", new Vector3(0.01f, 0.07f, -0.047f), new Vector3(0, 6, 0), GearHandPose.GenericHold);
 
@@ -1991,6 +2147,7 @@ namespace SkyCoop
                 Gear.m_GearName = GearName;
                 Gear.m_HandPose = HandPose;
                 Player.m_VisualGears.Add(Gear);
+                GearLights.Attach(Obj, GearName, true);
             }
 
             public void AddClothingMesh(string GearName)
