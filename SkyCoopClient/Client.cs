@@ -12,6 +12,11 @@ namespace SkyCoop
         public static int m_LocalPort = 37856;
         public static int m_Protocol = 1;
 
+        // The host only answers join requests from its main thread, so it can't answer while its game is frozen on a loading screen.
+        // LiteNetLib gives up after about 5 seconds by default, which is shorter than many loads.
+        public const int c_ConnectRetryDelayMs = 500;
+        public const int c_ConnectTimeoutSeconds = 30;
+
         public class DelayedPackage
         {
             public int m_PackID = 0;
@@ -312,6 +317,8 @@ namespace SkyCoop
             int Port = m_ConnectPort;
             string IP = "127.0.0.1";
 
+            address = address?.Trim();
+
             if (!string.IsNullOrEmpty(address))
             {
                 if (address.Contains(":"))
@@ -319,8 +326,13 @@ namespace SkyCoop
                     char seperator = Convert.ToChar(":");
 
                     string[] sliced = address.Split(seperator);
-                    IP = sliced[0];
-                    Port = int.Parse(sliced[1]);
+                    IP = sliced[0].Trim();
+                    if (!int.TryParse(sliced[1], out Port) || Port < 1 || Port > 65535)
+                    {
+                        Logger.Log(ConsoleColor.Red, "Can't connect, invalid port in address: " + address);
+                        MenuHook.DoOKMessage("Connection failed", "Invalid port: " + sliced[1]);
+                        return;
+                    }
                 } else
                 {
                     IP = address;
@@ -332,11 +344,25 @@ namespace SkyCoop
 
         public void ConnectToServer(string ip, int port, string key = Packet.c_Key)
         {
-            MenuHook.DoPleaseWait("Connecting...", "Trying to connect to "+ip+":"+port);
+            MenuHook.DoPleaseWait("Connecting...", $"Trying to connect to {ip}:{port}\nThis can take up to {c_ConnectTimeoutSeconds} seconds if the host is still loading.");
             Logger.Log($"Trying to connect to {ip}:{port} with key: {key}");
             Logger.Log("m_Instance.DisconnectTimeout "+ m_Instance.DisconnectTimeout);
-            m_Instance.Start();
-            m_MyEndPoint = m_Instance.Connect(ip, port, key);
+            m_Instance.ReconnectDelay = c_ConnectRetryDelayMs;
+            m_Instance.MaxConnectAttempts = c_ConnectTimeoutSeconds * 1000 / c_ConnectRetryDelayMs;
+
+            try
+            {
+                m_Instance.Start();
+                m_MyEndPoint = m_Instance.Connect(ip, port, key);
+            }
+            catch (Exception e)
+            {
+                // Connect throws if the address can't be resolved. Without this the "Connecting..." box never closes.
+                Logger.Log(ConsoleColor.Red, $"Can't connect to {ip}:{port}: {e}");
+                m_Instance.Stop();
+                MenuHook.RemovePleaseWait();
+                MenuHook.DoOKMessage("Connection failed", e.Message);
+            }
         }
 
         public void ConnectToServerVoice(int port)
