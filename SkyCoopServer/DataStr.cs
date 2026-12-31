@@ -4221,16 +4221,61 @@ namespace SkyCoopServer
             }
             public SpawnRegionDifficultySetting GetDifficulty(string DifficultyName)
             {
-                if(DifficultyName == "Misery")
+                string RowName = GetSpawnLevelRow(DifficultyName);
+
+                if (RowName == "VeryHigh" && !Difficulty.ContainsKey(RowName))
                 {
-                    DifficultyName = "Interloper";
+                    RowName = "Pilgrim";
+                }
+                if (!Difficulty.ContainsKey(RowName))
+                {
+                    RowName = "Stalker";
+                }
+                return Difficulty[RowName];
+            }
+
+            // The game stores these numbers by wildlife level (None, Low, Medium, High, VeryHigh), not by difficulty,
+            // but the spawn data files have them named after difficulties:
+            // Interloper = None, Stalker = Low, Voyageur = Medium, Pilgrim = High.
+            // Files made before VeryHigh was exported don't have that row, High is used instead.
+            private string GetSpawnLevelRow(string DifficultyName)
+            {
+                const string Low = "Stalker";
+                const string Medium = "Voyageur";
+                const string High = "Pilgrim";
+                const string VeryHigh = "VeryHigh";
+
+                string Prefab = "";
+                int BestWeight = -1;
+                foreach (SpawnRegionAnimal Animal in Animals)
+                {
+                    if (Animal.Weight > BestWeight && !string.IsNullOrEmpty(Animal.NormalPrefab))
+                    {
+                        BestWeight = Animal.Weight;
+                        Prefab = Animal.NormalPrefab;
+                    }
                 }
 
-                if (!Difficulty.ContainsKey(DifficultyName))
+                if (Prefab.Contains("Cougar")) // Has its own rules in the game, not a wildlife level
                 {
-                    return Difficulty["Stalker"];
+                    return DifficultyName == "Misery" ? "Interloper" : DifficultyName;
                 }
-                return Difficulty[DifficultyName];
+
+                bool IsPrey = Prefab.Contains("Rabbit") || Prefab.Contains("Ptarmigan")
+                    || Prefab.Contains("Doe") || Prefab.Contains("Stag") || Prefab.Contains("Deer");
+
+                switch (DifficultyName)
+                {
+                    case "Pilgrim":
+                        return IsPrey ? VeryHigh : Low;
+                    case "Voyageur":
+                        return IsPrey ? High : Medium;
+                    case "Interloper":
+                    case "Misery":
+                        return IsPrey ? Low : High;
+                    default: // Stalker
+                        return IsPrey ? Medium : VeryHigh;
+                }
             }
 
             public void AddPoint(float x, float y, float z)
