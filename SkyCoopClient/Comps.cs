@@ -3509,6 +3509,10 @@ namespace SkyCoop
                                     Health = 1;
                                 }
                             }
+                            else if (m_Ai.m_CurrentMode == AiMode.Flee || m_Ai.m_CurrentMode == AiMode.Wander)
+                            {
+                                AnimalsManager.OnReleased(m_GUID); // Runs around, so surely not in hands, even if we missed the release
+                            }
 
                             ClientSend.SendAnimalSync(m_GUID, m_Position, m_Rotation, (int)m_Ai.GetAiMode(), m_Ai.m_Animator, m_Ai.IsBleedingOut(), Health, m_Ai.m_ElapsedBleedingOutMinutes, (int)m_Ai.GetPreviousAiMode(), m_Ai.GetVelocity(), m_Ai.m_DeathAfterBleeingOutMinutes, IsHolding);
                         }
