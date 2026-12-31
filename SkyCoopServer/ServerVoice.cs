@@ -192,6 +192,7 @@ namespace SkyCoopServer
                 while (m_GameServer.m_IsReady) 
                 { 
                     Update(); 
+                    Thread.Sleep(1); // Without a wait this loop uses a whole CPU core.
                 } 
             });
         }
