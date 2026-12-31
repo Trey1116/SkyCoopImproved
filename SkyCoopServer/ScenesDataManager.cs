@@ -1095,10 +1095,13 @@ namespace SkyCoopServer
                 }
 
 
-                foreach (AnimalEntity Animal in Data.m_Animals.Values)
+                // Copy, because an animal that bled out is removed from the list by its own update
+                foreach (AnimalEntity Animal in Data.m_Animals.Values.ToArray())
                 {
                     Animal.Update(m_ServerInstance, Data);
                 }
+
+                CarcassSync.UpdateEverySecond(m_ServerInstance, Data);
 
                 FallingProp[] FallingProps = Data.m_FallingProps.Values.ToArray();
 

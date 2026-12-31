@@ -160,6 +160,7 @@ namespace SkyCoop
                 if(Client.m_IsReady)
                 {
                     PlayersManager.UpdateLocalPlayer();
+                    CarcassesManager.Update();
                 }
             }
 
