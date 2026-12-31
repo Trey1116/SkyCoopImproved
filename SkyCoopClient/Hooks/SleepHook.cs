@@ -630,13 +630,25 @@ namespace SkyCoopClient
             return (GameManager.GetUniStorm().m_ElapsedHours - s_SleepStartTOD) * 60 * 60;
         }
 
+        // Same rule as the original Rest.BeginSleeping, which is skipped in multiplayer: if you fall asleep warm next to a
+        // burning fire, starting to freeze wakes you up. Waking goes through EndSleeping, so it stops the acceleration
+        // for everyone, just like cancelling. Anyone still asleep keeps sleeping at normal speed.
+        private static bool ShouldWakeWhenFreezing(Rest Rest)
+        {
+            var Mode = GameManager.GetExperienceModeManagerComponent().GetCurrentExperienceMode();
+
+            return Mode != null && Mode.InterruptIfFreezingWhileSleeping
+                && !GameManager.GetFreezingComponent().IsFreezing()
+                && Rest.GetNearbyBuringFire() != null;
+        }
+
         public static void OnStartSleeping(Rest Rest, Bed b)
         {
             Rest.m_NumSecondsSleeping = 0;
             s_SleepStartTOD = GameManager.GetUniStorm().m_ElapsedHours;
             Rest.MaybeTriggerAchievement(b);
             Rest.m_Bed = b;
-            Rest.m_ShouldInterruptWhenFreezing = false;
+            Rest.m_ShouldInterruptWhenFreezing = ShouldWakeWhenFreezing(Rest);
             Rest.m_Sleeping = true;
             // One player waking up early stops the acceleration for everyone, so always sleep the selected hours.
             Rest.m_WakeUpAtFullRest = false;
