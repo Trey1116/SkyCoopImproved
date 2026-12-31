@@ -177,6 +177,7 @@ namespace SkyCoopClient
                 while (ModMain.Client.m_IsReady) 
                 {
                     Update();
+                    Thread.Sleep(1); // Without a wait this loop uses a whole CPU core.
                 }
             });
         }
