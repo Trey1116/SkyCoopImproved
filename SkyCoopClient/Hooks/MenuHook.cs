@@ -192,7 +192,7 @@ namespace SkyCoop
 
         public static void OnShutdownConfirmed()
         {
-            RemovePleaseWait();
+            CancelCurrentDialog();
 
             if(ModMain.Server != null)
             {
@@ -250,7 +250,7 @@ namespace SkyCoop
             {
                 if (Flag != SavingFlag.Quit)
                 {
-                    RemovePleaseWait();
+                    CancelCurrentDialog();
                     DoPleaseWait(Localization.Get("GAMEPLAY_Autosave"), Localization.Get("GAMEPLAY_Saving"));
                 }
                 GameManager.ForceSaveGame();
@@ -290,7 +290,7 @@ namespace SkyCoop
 
         public static void OnDisconnected(string Reason = "Unknown")
         {
-            RemovePleaseWait();
+            CancelCurrentDialog();
 
             Panel_Confirmation Con = InterfaceManager.GetPanel<Panel_Confirmation>();
             Con.AddConfirmation(Panel_Confirmation.ConfirmationType.ErrorMessage, $"Server shutdown\nReason: {Reason}", Panel_Confirmation.ButtonLayout.Button_1, Panel_Confirmation.Background.Transperent, new Action(OnDisconnectConfirmed), null);
@@ -525,7 +525,36 @@ namespace SkyCoop
             }
             Con.AddConfirmation(Panel_Confirmation.ConfirmationType.Waiting, title, "\n" + text, Panel_Confirmation.ButtonLayout.Button_0, Panel_Confirmation.Background.Transperent, null, null);
         }
+        // Only removes "please wait" boxes. Server replies call this at any moment, so any other dialog that happens to be open has to survive it.
+        // Don't use Con.CancelConfirmation here: Panel_Confirmation_CancelConfirmation refuses the pending squad invite.
         public static void RemovePleaseWait()
+        {
+            Panel_Confirmation Con = InterfaceManager.GetPanel<Panel_Confirmation>();
+            if (Con == null || Con.m_ConfirmationRequests == null || Con.m_ConfirmationRequests.Count == 0)
+            {
+                return;
+            }
+
+            Panel_Confirmation.ConfirmationRequest Current = Con.GetCurrentConfirmationRequest();
+
+            // Boxes queued behind another dialog. They have no buttons, so once shown the player could never close them.
+            for (int i = Con.m_ConfirmationRequests.Count - 1; i >= 0; i--)
+            {
+                Panel_Confirmation.ConfirmationRequest Request = Con.m_ConfirmationRequests[i];
+                if (Request != null && Request.m_ConfirmationType == Panel_Confirmation.ConfirmationType.Waiting && (Current == null || Request.Pointer != Current.Pointer))
+                {
+                    Con.m_ConfirmationRequests.RemoveAt(i);
+                }
+            }
+
+            if (Current != null && Current.m_ConfirmationType == Panel_Confirmation.ConfirmationType.Waiting)
+            {
+                Con.OnCancel();
+            }
+        }
+
+        // Closes whatever dialog is open. Only for when the player just confirmed that dialog, or the connection is gone.
+        public static void CancelCurrentDialog()
         {
             Panel_Confirmation Con = InterfaceManager.GetPanel<Panel_Confirmation>();
             if (Con == null)
