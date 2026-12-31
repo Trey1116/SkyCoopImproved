@@ -1074,6 +1074,14 @@ namespace SkyCoop
             }
         }
 
+        public static void ClientIceHoleState(NetDataReader Reader)
+        {
+            IceHoleState State = IceHoleState.Read(Reader);
+            float ElapsedHours = Reader.GetFloat();
+
+            IceFishingHook.HandleState(State, ElapsedHours);
+        }
+
         public static void ServerAnimalControlRequest(NetDataReader Reader)
         {
             string PrefabName = Reader.GetString();

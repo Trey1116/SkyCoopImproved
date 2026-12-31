@@ -1168,6 +1168,7 @@ namespace SkyCoopServer
             public Dictionary<string, bool> m_BreakDowns = new Dictionary<string, bool>();
             public Dictionary<string, HarvestableData> m_Harvestables = new Dictionary<string, HarvestableData>();
             public Dictionary<string, WaterSourceData> m_WaterSources = new Dictionary<string, WaterSourceData>();
+            public Dictionary<string, IceHoleState> m_IceHoles = new Dictionary<string, IceHoleState>();
             public Dictionary<string, RadialSpawnSaveData> m_RadialSpawnsData = new Dictionary<string, RadialSpawnSaveData>();
 
             public Dictionary<string, PropData> m_Props = new Dictionary<string, PropData>();
@@ -1200,6 +1201,7 @@ namespace SkyCoopServer
                 public Dictionary<string, bool> BreakDowns { get; set; }
                 public List<HarvestableData.SaveData> Harvestables { get; set; }
                 public List<WaterSourceData.SaveData> WaterSources { get; set; }
+                public List<IceHoleState> IceHoles { get; set; }
                 public List<RadialSpawnSaveData> RadialSpawnsData { get; set; }
                 public List<SpawnRegionInstance.SaveData> SpawnRegions { get; set; }
                 public List<AnimalEntity.SaveData> Animals { get; set; }
@@ -1255,6 +1257,7 @@ namespace SkyCoopServer
                 {
                     data.WaterSources.Add(source.Save());
                 }
+                data.IceHoles = m_IceHoles.Values.ToList();
                 data.RadialSpawnsData = new List<RadialSpawnSaveData>();
                 foreach (RadialSpawnSaveData spawner in m_RadialSpawnsData.Values.ToList())
                 {
@@ -1358,6 +1361,13 @@ namespace SkyCoopServer
                     {
                         WaterSourceData Source = new WaterSourceData(saveData);
                         m_WaterSources.Add(Source.m_GUID, Source);
+                    }
+                }
+                if (data.IceHoles != null)
+                {
+                    foreach (IceHoleState Hole in data.IceHoles)
+                    {
+                        m_IceHoles[Hole.GUID] = Hole;
                     }
                 }
                 if (data.RadialSpawnsData != null)

@@ -850,17 +850,6 @@ namespace SkyCoopClient
                 __instance.transform.GetChild(5).GetChild(11).gameObject.SetActive(ShouldShowStats);
             }
         }
-        [HarmonyLib.HarmonyPatch(typeof(IceFishingHole), "Awake")]
-        private static class IceFishingHole_Start
-        {
-            private static void Postfix(IceFishingHole __instance)
-            {
-                if (!ModMain.IsMultiplayer()) { return; }
-
-                __instance.enabled = false;
-            }
-        }
-
         [HarmonyLib.HarmonyPatch(typeof(GenericStatusBarSpawner), "AssignValuesToSpawnedObject")]
         private static class GenericStatusBarSpawner_AssignValuesToSpawnedObject
         {

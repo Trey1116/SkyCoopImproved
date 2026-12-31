@@ -1119,6 +1119,11 @@ namespace SkyCoop
                             return;
                         }
                     }
+                    if (s_LastTryInteractionComponent is IceFishingHole)
+                    {
+                        IceFishingHook.OnInteractAllowed(s_LastTryInteractionComponent as IceFishingHole);
+                        return;
+                    }
                 }
                 else
                 {

@@ -586,6 +586,9 @@ namespace SkyCoopClient
 
                 SkyCoop.Logger.Log($"EnterInspectGearMode {gear.name}");
 
+                // The game releases a fish that isn't taken, it must not be dropped as an item too
+                if (hole != null) { return; }
+
                 if (__instance.m_PutBackAction != null)
                 {
                     s_PutBackAction = __instance.m_PutBackAction;

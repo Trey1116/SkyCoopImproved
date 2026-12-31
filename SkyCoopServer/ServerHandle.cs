@@ -472,6 +472,7 @@ namespace SkyCoopServer
             ServerInstance.m_ScenesData.SendAllDeathContainers(SceneName, Client);
             ServerInstance.m_ScenesData.SendAllContainerStates(SceneName, Client);
             ServerInstance.m_ScenesData.SendAllProps(SceneName, Client);
+            IceFishingSync.SendAll(ServerInstance, SceneName, Client);
             ServerInstance.m_PlayersData.SendAllPlayersOnScene(Client, SceneName);
             ServerInstance.m_ScenesData.SendAllHarvested(SceneName, Client);
             ServerInstance.m_ScenesData.SendAllBreakDown(SceneName, Client);

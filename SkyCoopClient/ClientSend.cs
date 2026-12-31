@@ -688,6 +688,15 @@ namespace SkyCoop
 
             SendToHost(writer);
         }
+        public static void SendIceHoleState(IceHoleState State)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientIceHoleState);
+
+            State.Write(writer);
+
+            SendToHost(writer);
+        }
         public static void SendTookWaterFromWaterSource(string GUID, float TookWater)
         {
             NetDataWriter writer = new NetDataWriter();

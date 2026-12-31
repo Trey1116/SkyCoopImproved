@@ -116,6 +116,7 @@ namespace SkyCoopServer
             ServerCarcassState,
             ClientCarcassRemove,
             ServerCarcassRemoved,
+            ClientIceHoleState,
         }
 
         public enum SquadResponce
