@@ -409,6 +409,10 @@ namespace SkyCoopClient
                     {
                         gi.m_TorchItem.PrepareForThrow();
                         gi.m_TorchItem.m_Thrown = true;
+                        if (Fuse > 0)
+                        {
+                            gi.m_TorchItem.Ignite(gi.m_TorchItem.m_LoopWithoutIgniteAudio);
+                        }
                     }
 
                     Rigidbody rigidbody = Obj.GetComponent<Rigidbody>();
@@ -696,6 +700,8 @@ namespace SkyCoopClient
         {
             public static void Postfix(PlayerManager __instance, GameObject go, GameObject __result)
             {
+                if (!ModMain.IsMultiplayer()) { return; }
+
                 if (__result != null)
                 {
                     GearItem Gi = __result.GetComponent<GearItem>();
