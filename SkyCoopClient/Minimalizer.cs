@@ -1262,6 +1262,13 @@ namespace SkyCoopClient
             {
                 if (!ModMain.IsMultiplayer()) { return; }
 
+                // Rolled from the menu, where the scene name used below differs per player.
+                if (PrepperCacheHook.s_Distributing)
+                {
+                    __result = MenuHook.s_LastMultiplayerWorldSeed ^ seed;
+                    return;
+                }
+
                 if (!GameManager.IsOutDoorsScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name))
                 {
                     if (GameManager.m_SceneTransitionData != null)
