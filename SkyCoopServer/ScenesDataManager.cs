@@ -1030,10 +1030,25 @@ namespace SkyCoopServer
                     }
                 }
 
+                List<Vector3> PlayersPositions = new List<Vector3>();
+                foreach (NetPeer Peer in peers)
+                {
+                    PlayerData Player = m_ServerInstance.GetPlayerDataByNetPeer(Peer);
+                    if (Player != null && Player.m_Scene == Data.m_SceneName)
+                    {
+                        PlayersPositions.Add(Player.m_Position);
+                    }
+                }
+
                 foreach (SpawnRegionInstance Spawner in Data.m_AnimalSpawners.Values)
                 {
                     if (Spawner.m_Active)
                     {
+                        if (Spawner.IsRespawnReady(CurrentTime) && !Spawner.IsPlayerNear(PlayersPositions))
+                        {
+                            Spawner.ProcessRespawns(CurrentTime, m_ServerInstance.m_Config.m_ExperienceMode);
+                        }
+
                         SpawnRegionDifficultySetting Difficulty = Spawner.m_Data.GetDifficulty(m_ServerInstance.m_Config.m_ExperienceMode);
                         int TargetPopulation = IsNight ? Difficulty.MaxNight : Difficulty.MaxDay;
                         if (Spawner.m_Spawned < TargetPopulation)
@@ -1049,28 +1064,28 @@ namespace SkyCoopServer
                                 }
                             }
                         }
-                        else if(Spawner.m_Spawned > TargetPopulation)
+                        else if(Spawner.GetAliveCount() > TargetPopulation)
                         {
                             if(Spawner.m_NextDespawnCheck < CurrentTime)
                             {
-                                int NumToDespawn =  Spawner.m_Spawned- TargetPopulation;
-                                for (int i = 0; i < NumToDespawn; i++)
+                                foreach (AnimalEntity Animal in Data.m_Animals.Values.ToList())
                                 {
-                                    foreach (AnimalEntity Animal in Data.m_Animals.Values)
+                                    if (Spawner.GetAliveCount() <= TargetPopulation) // Only remove the surplus
                                     {
-                                        if(!Animal.m_Summoned && Animal.m_SpawnerGUID == Spawner.m_Data.GUID)
+                                        break;
+                                    }
+                                    if(!Animal.m_Summoned && Animal.m_SpawnerGUID == Spawner.m_Data.GUID)
+                                    {
+                                        if (Animal.CanDespawn(CurrentTime))
                                         {
-                                            if (Animal.CanDespawn(CurrentTime))
-                                            {
-                                                Logger.Log(ConsoleColor.Yellow, $"Despawned {Animal.m_Prefab} {Animal.m_GUID} from spawner {Animal.m_SpawnerGUID}, population control");
-                                                Spawner.m_Spawned--;
-                                                Data.m_Animals.Remove(Animal.m_GUID);
-                                            }
+                                            Logger.Log(ConsoleColor.Yellow, $"Despawned {Animal.m_Prefab} {Animal.m_GUID} from spawner {Animal.m_SpawnerGUID}, population control");
+                                            Spawner.m_Spawned--;
+                                            Data.m_Animals.Remove(Animal.m_GUID);
                                         }
                                     }
                                 }
 
-                                if(Spawner.m_Spawned > TargetPopulation) // не удалось деспавнить достаточно типов
+                                if(Spawner.GetAliveCount() > TargetPopulation) // не удалось деспавнить достаточно типов
                                 {
                                     Spawner.m_NextDespawnCheck = CurrentTime + 5f; // Попробуем позже через 5 игровых часов
                                 }
