@@ -157,6 +157,7 @@ namespace SkyCoopClient
         private static LongAction s_Current = null;
         private static float s_OriginalDuration = 0;
         private static float s_RealSeconds = 0; // At normal speed
+        private static float s_RequestedTotalHours = 0; // What the game wanted to skip
         private static bool s_Fast = false;
 
         // In-game hours of the last TimeOfDay.Accelerate since the previous frame, 0 if there was none.
@@ -187,6 +188,14 @@ namespace SkyCoopClient
 
                 __instance.m_TimeRequiredLabel.text = Utils.FormatDisplayTimeMinutes(Mathf.Max(1, Mathf.RoundToInt(Minutes * c_DurationScale)), true);
             }
+        }
+
+        // How many in-game minutes of a progress bar are squeezed into one minute on the clock.
+        public static float GetProgressBarCompression()
+        {
+            if (!(s_Current is ProgressBarAction) || s_RealSeconds <= 0) { return 1f; }
+
+            return Mathf.Max(1f, s_RequestedTotalHours * 3600f / (s_RealSeconds * c_NormalTimeScale));
         }
 
         public static bool IsWorking()
@@ -241,6 +250,7 @@ namespace SkyCoopClient
         {
             s_Current = Action;
             s_OriginalDuration = Action.Duration;
+            s_RequestedTotalHours = Hours;
             // Never shorter than the original, that would slow the clock down
             s_RealSeconds = Mathf.Max(Hours * 3600f * c_DurationScale / c_NormalTimeScale, s_OriginalDuration);
             SetSpeed(false);
