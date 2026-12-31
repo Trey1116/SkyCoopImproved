@@ -541,6 +541,13 @@ namespace SkyCoop
             SpawnRegion.DifficultyProperties PiligrimDifficulty = Spawn.m_DifficultySettings.ElementAt(3);
 
             Data.Radius = Spawn.m_Radius;
+            // m_DifficultySettings goes by wildlife level: None, Low, Medium, High, VeryHigh.
+            // The first four keep their old names in the file, see SpawnRegionData.GetDifficulty
+            if (Spawn.m_DifficultySettings.Length > 4)
+            {
+                SpawnRegion.DifficultyProperties VeryHigh = Spawn.m_DifficultySettings[4];
+                Data.AddDifficulty("VeryHigh", VeryHigh.m_MaxSimultaneousSpawnsDay, VeryHigh.m_MaxSimultaneousSpawnsNight, 24f / VeryHigh.m_MaxRespawnsPerDay);
+            }
             Data.AddDifficulty("Pilgrim", PiligrimDifficulty.m_MaxSimultaneousSpawnsDay, PiligrimDifficulty.m_MaxSimultaneousSpawnsNight, 24f / PiligrimDifficulty.m_MaxRespawnsPerDay);
             Data.AddDifficulty("Voyageur", VoyageurDifficulty.m_MaxSimultaneousSpawnsDay, VoyageurDifficulty.m_MaxSimultaneousSpawnsNight, 24f / VoyageurDifficulty.m_MaxRespawnsPerDay);
             Data.AddDifficulty("Stalker", StalkerDifficulty.m_MaxSimultaneousSpawnsDay, StalkerDifficulty.m_MaxSimultaneousSpawnsNight, 24f / StalkerDifficulty.m_MaxRespawnsPerDay);
