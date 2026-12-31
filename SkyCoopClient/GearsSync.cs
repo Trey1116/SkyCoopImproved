@@ -1776,7 +1776,8 @@ namespace SkyCoopClient
                 if (!ModMain.IsMultiplayer()) { return true; }
 
                 Comps.DroppedGearVisual Dropped = __instance.gameObject.GetComponent<Comps.DroppedGearVisual>();
-                if (Dropped)
+                // An unlit flare keeps its time.
+                if (Dropped && Dropped.m_Style != 0)
                 {
                     if(ModMain.Client != null && ModMain.Client.m_IsReady)
                     {
