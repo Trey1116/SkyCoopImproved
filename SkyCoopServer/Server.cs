@@ -111,6 +111,7 @@ namespace SkyCoopServer
             { (int)Packet.Type.ClientIsWorking, ServerHandle.ClientIsWorking },
             { (int)Packet.Type.ClientWaterSourceInteraction, ServerHandle.ClientWaterSourceInteraction },
             { (int)Packet.Type.ClientWaterSourceTakeWater, ServerHandle.ClientWaterSourceTakeWater },
+            { (int)Packet.Type.ClientIceHoleState, IceFishingSync.HandleState },
             { (int)Packet.Type.ClientAnimalControlReply, ServerHandle.ClientAnimalControlReply },
             { (int)Packet.Type.ClientCheatSpawnAnimal, ServerHandle.ClientCheatSpawnAnimal },
             { (int)Packet.Type.ClientAnimalDamage, ServerHandle.ClientAnimalDamage },

@@ -147,6 +147,8 @@ namespace SkyCoop
             base.OnLateUpdate();
 
             SleepHook.LateUpdate();
+            LongActionHook.LateUpdate();
+            IceFishingHook.LateUpdate();
         }
 
         public override void OnUpdate()
