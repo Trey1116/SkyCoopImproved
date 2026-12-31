@@ -309,6 +309,12 @@ namespace SkyCoopClient
                         interactiveObj = hitObj;
                         gi = null;
                     }
+                    else if (hitObj.GetComponent<Comps.GearThrownVisual>() != null)
+                    {
+                        // Still in the air, it can be picked up once it lands and becomes a dropped item.
+                        interactiveObj = null;
+                        gi = null;
+                    }
                 }
             }
         }
@@ -1740,7 +1746,8 @@ namespace SkyCoopClient
                         __instance.UpdateTorchAudioPosition();
                         __instance.UpdateLightPosition();
 
-                        if(__instance.m_ElapsedBurnMinutes >= __instance.GetModifiedBurnLifetimeMinutes())
+                        // Only a torch that was dropped lit burns down, an unlit one keeps its time.
+                        if(Dropped.m_Style == 1 && __instance.m_ElapsedBurnMinutes >= __instance.GetModifiedBurnLifetimeMinutes())
                         {
                             if(__instance.m_State != TorchState.BurnedOut)
                             {
