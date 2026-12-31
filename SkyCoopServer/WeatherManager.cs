@@ -204,7 +204,7 @@ namespace SkyCoopServer
             m_ElapsedHours = data.ElapsedHours;
             m_TransitionTime = data.TransitionTime;
             m_ElapsedWindHours = data.ElapsedWindHours;
-            m_WindDirection = data.WindDirection;
+            m_WindDurationHours = data.WindDurationHours;
         }
 
         public bool IsEarlyNightWindowForAuroraActivation(float NormalizedTOD)
@@ -249,6 +249,7 @@ namespace SkyCoopServer
             int NewWindSeed = Guid.NewGuid().GetHashCode();
             Random RNG = new Random(NewWindSeed);
 
+            m_WindSeed = NewWindSeed;
             m_ElapsedWindHours = ElapsedHours;
             m_WindDurationHours = RNG.Range(m_HoursBetweenWindChangeMin, m_HoursBetweenWindChangeMax);
 
@@ -446,6 +447,10 @@ namespace SkyCoopServer
             Data.m_NormalizedTime = m_ElapsedHours / (m_DurationHours+m_TransitionTime);
             Data.m_CurrentWeatherType = (int)m_CurrentWeatherSetType;
             Data.m_PreviousWeatherType = (int)m_PreviousWeatherSetType;
+            Data.m_WindSeed = m_WindSeed;
+            Data.m_WindDirection = m_WindDirection;
+            Data.m_WindDuration = m_WindDurationHours;
+            Data.m_WindElapsedHours = m_ElapsedWindHours;
 
             return Data;
         }

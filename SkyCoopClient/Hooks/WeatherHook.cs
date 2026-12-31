@@ -16,6 +16,7 @@ namespace SkyCoopClient
         public static int s_LastHighTempSeed = 0;
         public static int s_LastWindSeed = 0;
         public static float s_LastWindDirection = -1;
+        public static bool s_LastWindWasBlizzard = false;
 
         public static void Update()
         {
@@ -81,7 +82,7 @@ namespace SkyCoopClient
                 if (!ModMain.IsMultiplayer()) { return true; }
 
                 UnityEngine.Random.InitState(s_LastLowTempSeed);
-                __instance.m_TempHigh = UnityEngine.Random.Range(__instance.m_LowTempMinCelsius, __instance.m_LowTempMaxCelsius);
+                __instance.m_TempLow = UnityEngine.Random.Range(__instance.m_LowTempMinCelsius, __instance.m_LowTempMaxCelsius);
 
                 return false;
             }
@@ -303,15 +304,21 @@ namespace SkyCoopClient
 
             if (Wind)
             {
-                Wind.m_PhaseDurationHours = Data.m_WindDuration;
-                Wind.m_PhaseElapsedTODSeconds = Data.m_WindElapsedHours * 60 * 60;
+                // Wind strength depends on whether there is a blizzard, so a blizzard starting or ending
+                // in the middle of a wind phase has to restart the phase, even though the seed is the same.
+                bool IsBlizzard = Weather && Weather.IsBlizzard();
 
-                if(s_LastWindSeed != Data.m_WindSeed)
+                if(s_LastWindSeed != Data.m_WindSeed || s_LastWindWasBlizzard != IsBlizzard)
                 {
                     s_LastWindSeed = Data.m_WindSeed;
                     s_LastWindDirection = Data.m_WindDirection;
+                    s_LastWindWasBlizzard = IsBlizzard;
                     Wind.StartRandomPhase(false);
                 }
+
+                // After StartRandomPhase, because starting a phase picks its own duration and elapsed time.
+                Wind.m_PhaseDurationHours = Data.m_WindDuration;
+                Wind.m_PhaseElapsedTODSeconds = Data.m_WindElapsedHours * 60 * 60;
             }
         }
     }
