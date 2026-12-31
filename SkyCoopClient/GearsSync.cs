@@ -871,6 +871,10 @@ namespace SkyCoopClient
                             Style = 1;
                             break;
                         case FlareState.Paused:
+                            // Opening the inventory pauses a lit flare in the hands. It is still lit when dropped from there.
+                            gear.m_FlareItem.m_State = FlareState.Burning;
+                            Style = 1;
+                            break;
                         case FlareState.BurnedOut:
                         case FlareState.Wet:
                             Style = 2;

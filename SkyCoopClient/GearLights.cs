@@ -23,7 +23,7 @@ namespace SkyCoop
 
             if (Gear.m_KeroseneLampItem)
             {
-                return Gear.m_KeroseneLampItem.IsOn() ? Lit : Unlit;
+                return Gear.m_KeroseneLampItem.IsOn() || Gear.m_KeroseneLampItem.IsPaused() ? Lit : Unlit;
             }
             if (Gear.m_TorchItem)
             {
@@ -32,6 +32,7 @@ namespace SkyCoop
                     case TorchState.Fresh:
                         return Unlit;
                     case TorchState.Burning:
+                    case TorchState.Paused: // Opening the inventory pauses it, it's still lit.
                         return Lit;
                     default:
                         return Spent;
@@ -44,6 +45,7 @@ namespace SkyCoop
                     case FlareState.Fresh:
                         return Unlit;
                     case FlareState.Burning:
+                    case FlareState.Paused: // Opening the inventory pauses it, it's still lit.
                         return Lit;
                     default:
                         return Spent;
