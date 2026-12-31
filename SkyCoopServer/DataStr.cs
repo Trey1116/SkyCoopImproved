@@ -542,6 +542,9 @@ namespace SkyCoopServer
 
             public bool m_IsWorking = false;
 
+            // True from the moment a living player starts loading another scene until the server gives them a new state.
+            public bool m_IsChangingScene = false;
+
             public enum GamePlayState
             {
                 Unassigned,
@@ -558,6 +561,7 @@ namespace SkyCoopServer
             public void SetGameplayState(GamePlayState State, Server ServerInstance)
             {
                 m_GamePlayState = State;
+                m_IsChangingScene = false;
                 Logger.Log($"[DataStr.PlayerData] Client {m_PlayerName} new gamepaly state {m_GamePlayState}");
                 m_InteractionGUID = "";
                 ServerInstance.m_PlayersData.SetPlayerCarSeatGUID(this, "");

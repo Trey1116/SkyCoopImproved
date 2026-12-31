@@ -166,6 +166,7 @@ namespace SkyCoopServer
             {
                 List<NetPeer> peers = new List<NetPeer>();
                 m_ServerInstance.m_Instance.GetConnectedPeers(peers);
+                List<DataStr.PlayerData> Players = new List<DataStr.PlayerData>();
                 foreach (NetPeer Peer in peers.ToArray())
                 {
                     if (Peer != null)
@@ -173,27 +174,40 @@ namespace SkyCoopServer
                         DataStr.PlayerData Player = m_ServerInstance.GetPlayerDataByNetPeer(Peer);
                         if(Player != null)
                         {
-                            if(Player.m_GamePlayState == DataStr.PlayerData.GamePlayState.Alive)
-                            {
-                                PlayersExist++;
-                                if(Player.m_VisualData.m_LastAction == 7 || Player.m_IsWorking) // 7 - Sleeping
-                                //if (Player.m_VisualData.m_LastAction == 7) // 7 - Sleeping
-                                {
-                                    PlayersSleep++;
-                                }
-                            }
+                            Players.Add(Player);
                         }
                     }
                 }
 
-                if(PlayersExist == 0)
-                {
-                    return false;
-                }
-
-                return PlayersSleep == PlayersExist;
+                return EveryoneIsSleeping(Players, out PlayersExist, out PlayersSleep);
             }
             return false;
+        }
+
+        public static bool EveryoneIsSleeping(List<DataStr.PlayerData> Players, out int PlayersExist, out int PlayersSleep)
+        {
+            PlayersExist = 0;
+            PlayersSleep = 0;
+
+            foreach (DataStr.PlayerData Player in Players)
+            {
+                if(Player.m_GamePlayState == DataStr.PlayerData.GamePlayState.Alive)
+                {
+                    PlayersExist++;
+                    if(Player.m_VisualData.m_LastAction == 7 || Player.m_IsWorking) // 7 - Sleeping
+                    {
+                        PlayersSleep++;
+                    }
+                }
+                else if (Player.m_IsChangingScene)
+                {
+                    // Walking through a door is not being ready. Without this, the others being busy during
+                    // the loading screen speeds up time for a moment, right as the building fades in.
+                    PlayersExist++;
+                }
+            }
+
+            return PlayersExist > 0 && PlayersSleep == PlayersExist;
         }
 
         public static string FormatGameTime(float elapsedHours)
