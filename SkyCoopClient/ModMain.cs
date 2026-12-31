@@ -152,6 +152,7 @@ namespace SkyCoop
         public override void OnUpdate()
         {
             SetAppBackgroundMode();
+            UpdateOnJoin.Update();
 
             if (Client != null && Client.m_Instance != null)
             {
