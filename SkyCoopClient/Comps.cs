@@ -3573,6 +3573,11 @@ namespace SkyCoop
             public bool m_IsActor = false;
             public bool m_LastHolding = false;
 
+            public bool IsLocalCorpse()
+            {
+                return m_Ai && !m_IsActor && m_Ai.m_CurrentMode == AiMode.Dead;
+            }
+
             public void UpdateSpawner()
             {
                 if (m_Ai && m_Ai.m_SpawnRegionParent)
@@ -3685,6 +3690,11 @@ namespace SkyCoop
                         {
                             m_Item.enabled = false;
                         }
+                    }
+
+                    if (IsLocalCorpse())
+                    {
+                        return; // Server stops to talk about dead animal, it becomes a shared carcass in CarcassesManager
                     }
 
                     if (m_Ai.m_BodyHarvest)

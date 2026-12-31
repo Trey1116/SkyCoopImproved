@@ -1085,8 +1085,9 @@ namespace SkyCoop
             float BleedingMinutes = Reader.GetFloat();
             int PreviousState = Reader.GetInt();
             Vector3 SpawnPos = Reader.GetVector3Unity();
+            float BleedingMinutesMax = Reader.GetFloat();
 
-            AnimalsManager.HandleControlRequest(PrefabName, GUID, SpawnerGUID, Position, Rotation, AiState, IsBleeding, Health, BleedingMinutes, PreviousState, SpawnPos);
+            AnimalsManager.HandleControlRequest(PrefabName, GUID, SpawnerGUID, Position, Rotation, AiState, IsBleeding, Health, BleedingMinutes, PreviousState, SpawnPos, BleedingMinutesMax);
         }
         public static void ClientAnimalControlReply(NetDataReader Reader)
         {
@@ -1127,14 +1128,15 @@ namespace SkyCoop
 
             AnimalsManager.HandleArrow(GUID, Arow);
         }
-        public static void ClientAnimalCorpse(NetDataReader Reader)
+        public static void ServerCarcassState(NetDataReader Reader)
         {
-            string PrefabName = Reader.GetString();
+            CarcassesManager.HandleState(CarcassMessage.Read(Reader));
+        }
+        public static void ServerCarcassRemoved(NetDataReader Reader)
+        {
             string GUID = Reader.GetString();
-            Vector3 Position = Reader.GetVector3Unity();
-            Quaternion Rotation = Reader.GetQuaternionUnity();
 
-            AnimalsManager.HandleCorpse(GUID, PrefabName, Position, Rotation);
+            CarcassesManager.HandleRemoved(GUID);
         }
     }
 }

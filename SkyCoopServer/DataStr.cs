@@ -1171,6 +1171,7 @@ namespace SkyCoopServer
             public Dictionary<string, FallingProp> m_FallingProps = new Dictionary<string, FallingProp>();
             public Dictionary<string, AnimalEntity> m_Animals = new Dictionary<string, AnimalEntity>();
             public Dictionary<string, SpawnRegionInstance> m_AnimalSpawners = new Dictionary<string, SpawnRegionInstance>();
+            public Dictionary<string, CarcassData> m_Carcasses = new Dictionary<string, CarcassData>();
 
             public DangerCircleConfig m_ZoneConfig = null;
             public DangerCircleData m_ActiveZone = null;
@@ -1197,6 +1198,7 @@ namespace SkyCoopServer
                 public List<RadialSpawnSaveData> RadialSpawnsData { get; set; }
                 public List<SpawnRegionInstance.SaveData> SpawnRegions { get; set; }
                 public List<AnimalEntity.SaveData> Animals { get; set; }
+                public List<CarcassData.SaveData> Carcasses { get; set; }
             }
 
             public SaveData Save()
@@ -1262,6 +1264,11 @@ namespace SkyCoopServer
                 foreach (AnimalEntity animal in m_Animals.Values.ToList())
                 {
                     data.Animals.Add(animal.Save());
+                }
+                data.Carcasses = new List<CarcassData.SaveData>();
+                foreach (CarcassData carcass in m_Carcasses.Values.ToList())
+                {
+                    data.Carcasses.Add(carcass.Save());
                 }
                 return data;
             }
@@ -1378,6 +1385,14 @@ namespace SkyCoopServer
                             continue;
                         }
                         m_Animals.Add(Animal.m_GUID, Animal);
+                    }
+                }
+                if (data.Carcasses != null)
+                {
+                    foreach (CarcassData.SaveData saveData in data.Carcasses)
+                    {
+                        CarcassData Carcass = new CarcassData(saveData);
+                        m_Carcasses[Carcass.m_GUID] = Carcass;
                     }
                 }
                 HandleAnimalSpawnersUpdate(ServerInstance);
@@ -4546,7 +4561,7 @@ namespace SkyCoopServer
                         if (ServerInstance.m_Timeline != null)
                         {
                             float ElapsedHours = ServerInstance.m_Timeline.m_ElapsedInGameHours - m_LastUpdated;
-                            if (ElapsedHours > 2f)
+                            if (ElapsedHours > 2f && !m_IsBleeding) // Wounded animal stays where it was, someone may be tracking it
                             {
                                 if(Scene != null)
                                 {
@@ -4570,7 +4585,7 @@ namespace SkyCoopServer
                             {
                                 m_BleedingMinutes += ElapsedHours * 60;
 
-                                if(m_BleedingMinutes > m_BleedingMinutesMax)
+                                if(m_BleedingMinutesMax > 0 && m_BleedingMinutes > m_BleedingMinutesMax)
                                 {
                                     SkyCoopServer.Logger.Log($"{m_Prefab} {m_GUID} got bleed to death after {ElapsedHours} hours of being inactive.");
                                     Damage(ServerInstance, Scene, 10000f);
@@ -4713,7 +4728,7 @@ namespace SkyCoopServer
                             {
                                 if(Player.m_GamePlayState == PlayerData.GamePlayState.Alive)
                                 {
-                                    ServerSend.SendAnimalControlRequest(peer, Prefab, m_GUID, m_SpawnerGUID, m_Position, m_Rotation, m_AiState, m_IsBleeding, m_Health, m_BleedingMinutes, m_AiStatePrevious, m_SpawnPos);
+                                    ServerSend.SendAnimalControlRequest(peer, Prefab, m_GUID, m_SpawnerGUID, m_Position, m_Rotation, m_AiState, m_IsBleeding, m_Health, m_BleedingMinutes, m_AiStatePrevious, m_SpawnPos, m_BleedingMinutesMax);
                                 }
                             }
                             else
@@ -4778,38 +4793,23 @@ namespace SkyCoopServer
             public void Death(Server ServerInstance, SceneData Scene)
             {
                 SpawnRegionInstance Spawner = null;
-                if (Scene.m_AnimalSpawners.TryGetValue(m_SpawnerGUID, out Spawner))
+                if (!m_Summoned && Scene.m_AnimalSpawners.TryGetValue(m_SpawnerGUID, out Spawner))
                 {
                     float CurrentTime = 0;
                     if(ServerInstance.m_Timeline != null)
                     {
                         CurrentTime = ServerInstance.m_Timeline.m_ElapsedInGameHours;
                     }
-                    if (!m_Summoned)
-                    {
-                        Spawner.OnAnimalDied(CurrentTime, ServerInstance.m_Config.m_ExperienceMode);
-                    }
-                    bool IsAurora = false;
-                    if (ServerInstance.m_Weather != null)
-                    {
-                        IsAurora = ServerInstance.m_Weather.IsAurora();
-                    }
-                    List<NetPeer> peers = new List<NetPeer>();
-                    ServerInstance.m_Instance.GetConnectedPeers(peers);
-                    foreach (NetPeer peer in peers)
-                    {
-                        PlayerData Player = ServerInstance.GetPlayerDataByNetPeer(peer);
-                        if (Player != null && Player.m_Scene == Scene.m_SceneName)
-                        {
-                            //ServerSend.SendAnimalCorpse(peer, GetPrefabName(IsAurora), m_GUID, m_Position, m_Rotation);
-
-                            //TODO: вернуть трупы когда закончу их визуал
-                            ServerSend.SendAnimalRemoved(peer, m_GUID);
-                        }
-                    }
-                    Scene.m_Animals.Remove(m_GUID);
-                    Logger.Log(ConsoleColor.DarkRed, $"{m_Prefab} {m_GUID} died");
+                    Spawner.OnAnimalDied(CurrentTime, ServerInstance.m_Config.m_ExperienceMode);
                 }
+                bool IsAurora = false;
+                if (ServerInstance.m_Weather != null)
+                {
+                    IsAurora = ServerInstance.m_Weather.IsAurora();
+                }
+                Scene.m_Animals.Remove(m_GUID);
+                Logger.Log(ConsoleColor.DarkRed, $"{m_Prefab} {m_GUID} died");
+                CarcassSync.OnAnimalDied(ServerInstance, Scene, m_GUID, GetPrefabName(IsAurora), m_Position, m_Rotation, m_Owner);
             }
         }
 

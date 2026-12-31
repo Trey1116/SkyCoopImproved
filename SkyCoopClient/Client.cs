@@ -113,7 +113,8 @@ namespace SkyCoop
             { (int)Packet.Type.ServerAnimalRemoved, ClientHandle.ServerAnimalRemoved },
             { (int)Packet.Type.ClientAnimalDamage, ClientHandle.ClientAnimalDamage },
             { (int)Packet.Type.ClientAnimalAddArrow, ClientHandle.ClientAnimalAddArrow },
-            { (int)Packet.Type.ClientAnimalCorpse, ClientHandle.ClientAnimalCorpse },
+            { (int)Packet.Type.ServerCarcassState, ClientHandle.ServerCarcassState },
+            { (int)Packet.Type.ServerCarcassRemoved, ClientHandle.ServerCarcassRemoved },
         };
 
         public static void ExecutePacketEvent(int PacketID, NetDataReader Reader)

@@ -1013,6 +1013,7 @@ namespace SkyCoop
         {
             PlayersManager.m_LastDamageType = DataStr.DamageType.Unknown;
             PlayersManager.m_LastDamageZone = Comps.PlayerDamageColider.DamageZone.Chest;
+            CarcassesManager.ClosePanel();
             GameManager.GetConditionComponent().m_CurrentHP = 30;
             //GameManager.GetBloodLossComponent().Cure();
             GameManager.GetBloodLossComponent().BloodLossStartOverrideArea(AfflictionBodyArea.Chest, "Knocked down", true, AfflictionOptions.PlayFX);
@@ -1026,6 +1027,7 @@ namespace SkyCoop
 
         public static void Death(DataStr.DamageType DeathCase = DataStr.DamageType.Unknown, Comps.PlayerDamageColider.DamageZone DamageZone = Comps.PlayerDamageColider.DamageZone.Chest)
         {
+            CarcassesManager.ClosePanel();
             ClientSend.SendDeath(DeathCase, false, DamageZone == Comps.PlayerDamageColider.DamageZone.Head);
         }
 
@@ -1036,6 +1038,11 @@ namespace SkyCoop
 
         public static void HandleTryInteract(bool Result)
         {
+            if (CarcassesManager.HandleTryInteract(Result))
+            {
+                return;
+            }
+
             if (s_LastTryInteractionComponent)
             {
                 if (Result)

@@ -78,72 +78,45 @@ namespace SkyCoopClient
             return null;
         }
 
-        public static GameObject SpawnAnimal(string PrefabName, string GUID, string SpawnerGUID, Vector3 Position, Quaternion Rotation, int AiState, bool IsBleeding, float Health, float BleedingMinutes, int PreviousState, Vector3 SpawnPos)
+        // Must run every time we start to control the animal. Our copy has full health, as only the previous owner was counting the damage.
+        public static void ApplyVitals(BaseAi Ai, int AiState, bool IsBleeding, float Health, float BleedingMinutes, float BleedingMinutesMax, Vector3 SpawnPos)
+        {
+            if (!Ai)
+            {
+                return;
+            }
+
+            Ai.m_SpawnPos = SpawnPos;
+
+            if (AiState == -1) // Животное ещё не было никогда загруженно, а хост макс хп не знает по этому игнорим его запрос и задём макс
+            {
+                Ai.m_CurrentHP = Ai.m_MaxHP;
+            }
+            else
+            {
+                Ai.m_CurrentHP = Health;
+            }
+
+            // Without the time limit animal dies as soon as it bleeds
+            Ai.m_BleedingOut = IsBleeding && BleedingMinutesMax > 0;
+            if (Ai.m_BleedingOut)
+            {
+                Ai.m_ElapsedBleedingOutMinutes = BleedingMinutes;
+                Ai.m_DeathAfterBleeingOutMinutes = BleedingMinutesMax;
+            }
+        }
+
+        public static GameObject SpawnAnimal(string PrefabName, string GUID, string SpawnerGUID, Vector3 Position, Quaternion Rotation, int AiState, bool IsBleeding, float Health, float BleedingMinutes, int PreviousState, Vector3 SpawnPos, float BleedingMinutesMax)
         {
             GameObject Obj = SpawnAnimal(PrefabName, GUID, SpawnerGUID, Position, Rotation, AiState, PreviousState, false);
             if (Obj)
             {
-                BaseAi Ai = Obj.GetComponent<BaseAi>();
-                if (Ai)
-                {
-                    Ai.m_SpawnPos = SpawnPos;
-
-                    if (AiState == -1) // Животное ещё не было никогда загруженно, а хост макс хп не знает по этому игнорим его запрос и задём макс
-                    {
-                        Ai.m_CurrentHP = Ai.m_MaxHP;
-                    }
-                    else
-                    {
-                        Ai.m_CurrentHP = Health;
-                    }
-                    Ai.m_BleedingOut = IsBleeding;
-                    Ai.m_ElapsedBleedingOutMinutes = BleedingMinutes;
-                }
+                ApplyVitals(Obj.GetComponent<BaseAi>(), AiState, IsBleeding, Health, BleedingMinutes, BleedingMinutesMax, SpawnPos);
             }
             return null;
         }
 
-        public static GameObject SpawnCorpse(string PrefabName, string GUID, Vector3 Position, Quaternion Rotation, bool PlaySound = false)
-        {
-            GameObject Prefab = AssetManager.GetAssetFromGame<GameObject>(PrefabName);
-            if (Prefab)
-            {
-                GameObject Obj = UnityEngine.Object.Instantiate(Prefab, Position, Rotation);
-                if (Obj)
-                {
-                    ObjectGuid ObjGUID = Obj.GetComponent<ObjectGuid>();
-                    if (ObjGUID == null)
-                    {
-                        ObjGUID = Obj.AddComponent<ObjectGuid>();
-                    }
-                    if (ObjGUID)
-                    {
-                        PdidTable.RuntimeRegister(ObjGUID, GUID);
-                    }
-                    Obj.name = PrefabName;
-                    SkyCoop.Logger.Log(ConsoleColor.Cyan, $"{PrefabName} {GUID} corpse spawned");
-                    ClientSend.SendAnimalArrowRequest(GUID);
-
-                    BaseAi Ai = Obj.GetComponent<BaseAi>();
-
-                    if (Ai)
-                    {
-                        Ai.m_CurrentHP = 0;
-                        Ai.SetAiMode(AiMode.Dead);
-                        Ai.enabled = false;
-                        if (Ai.m_BodyHarvest)
-                        {
-                            Ai.m_BodyHarvest.enabled = false;
-                        }
-                    }
-
-                    return Obj;
-                }
-            }
-            return null;
-        }
-
-        public static void HandleControlRequest(string PrefabName, string GUID, string SpawnerGUID, Vector3 Position, Quaternion Rotation, int AiState, bool IsBleeding, float Health, float BleedingMinutes, int PreviousState, Vector3 SpawnPose)
+        public static void HandleControlRequest(string PrefabName, string GUID, string SpawnerGUID, Vector3 Position, Quaternion Rotation, int AiState, bool IsBleeding, float Health, float BleedingMinutes, int PreviousState, Vector3 SpawnPose, float BleedingMinutesMax)
         {
             GameObject Obj = PdidTable.GetGameObject(GUID);
             if (Obj)
@@ -162,6 +135,7 @@ namespace SkyCoopClient
                         {
                             SkyCoop.Logger.Log(ConsoleColor.Cyan, $"{Obj.name} {GUID} controlled now (retarget)");
                             Hook.SetIsActor(false);
+                            ApplyVitals(Hook.m_Ai, AiState, IsBleeding, Health, BleedingMinutes, BleedingMinutesMax, SpawnPose);
                         }
                     }
                 }
@@ -169,7 +143,7 @@ namespace SkyCoopClient
 
             if (Obj == null)
             {
-                SpawnAnimal(PrefabName, GUID, SpawnerGUID, Position, Rotation, AiState, IsBleeding, Health, BleedingMinutes, PreviousState, SpawnPose);
+                SpawnAnimal(PrefabName, GUID, SpawnerGUID, Position, Rotation, AiState, IsBleeding, Health, BleedingMinutes, PreviousState, SpawnPose, BleedingMinutesMax);
             }
             else
             {
@@ -264,20 +238,6 @@ namespace SkyCoopClient
             if (Obj)
             {
                 HandleRemove(Obj, Reason);
-            }
-        }
-
-        public static void HandleCorpse(string GUID, string Prefab, Vector3 Position, Quaternion Rotation)
-        {
-            GameObject Obj = PdidTable.GetGameObject(GUID);
-            if (Obj && Obj.GetComponent<BaseAi>())
-            {
-                HandleRemove(Obj, "(death)");
-                Obj = null;
-            }
-            if (Obj == null)
-            {
-                SpawnCorpse(Prefab, GUID, Position, Rotation);
             }
         }
 

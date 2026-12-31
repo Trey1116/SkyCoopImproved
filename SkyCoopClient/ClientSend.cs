@@ -761,5 +761,24 @@ namespace SkyCoop
 
             SendToHost(writer);
         }
+        public static void SendCarcassState(CarcassMessage Message)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientCarcassState);
+
+            Message.Write(writer);
+
+            SendToHost(writer);
+        }
+        public static void SendCarcassRemove(string GUID, bool IsWorld)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientCarcassRemove);
+
+            writer.Put(GUID);
+            writer.Put(IsWorld);
+
+            SendToHost(writer);
+        }
     }
 }
