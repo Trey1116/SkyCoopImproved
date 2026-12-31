@@ -106,7 +106,9 @@ namespace SkyCoopClient
         {
             private static void Postfix(SlotData slot)
             {
-                if (!ModMain.IsMultiplayer()) { return; }
+                // The save made on leaving runs after the client is disposed, so IsMultiplayer() is already false there.
+                // The character's label is kept until then, and doesn't match singleplayer worlds.
+                if (!ModMain.IsMultiplayer() && !MenuHook.TryGetCharacterSaveLabel(out _)) { return; }
 
                 slot.TrySetData("skycoop_dupes", Save_Dupes());
                 slot.TrySetData("skycoop_books", Save_BooksProgress());
