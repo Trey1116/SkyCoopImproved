@@ -1033,7 +1033,7 @@ namespace SkyCoop
 
         public static void HandleTryInteract(bool Result)
         {
-            if (CarcassesManager.HandleTryInteract(Result))
+            if (CarcassesManager.HandleTryInteract(Result) || AnimalsManager.HandleTryInteract(Result))
             {
                 return;
             }

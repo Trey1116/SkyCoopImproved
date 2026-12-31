@@ -17,6 +17,74 @@ namespace SkyCoopClient
 {
     public static class AnimalsManager
     {        
+        private static string s_PickUpRequestGUID = ""; // Stunned animal we asked the server about
+        private static bool s_PickingUp = false;
+        private static HashSet<string> s_Taken = new HashSet<string>(); // Killed in our hands, the server may not know it yet
+
+        public static bool IsTaken(string GUID)
+        {
+            return s_Taken.Contains(GUID);
+        }
+
+        public static void OnSceneUnload()
+        {
+            s_PickUpRequestGUID = "";
+            s_Taken.Clear();
+        }
+
+        private static string GetHeldGUID(WildlifeItem Item)
+        {
+            if (!ModMain.IsMultiplayer())
+            {
+                return "";
+            }
+            Comps.BaseAiHook Hook = Item.GetComponent<Comps.BaseAiHook>();
+            return Hook && !Hook.m_IsActor ? Hook.m_GUID : "";
+        }
+
+        private static void ReportTaken(string GUID)
+        {
+            if (!string.IsNullOrEmpty(GUID) && s_Taken.Add(GUID))
+            {
+                SkyCoop.Logger.Log(ConsoleColor.Cyan, $"{GUID} killed in hands");
+                ClientSend.SendCarcassRemove(GUID, false);
+            }
+        }
+
+        // True if the answer was about a stunned animal
+        public static bool HandleTryInteract(bool Result)
+        {
+            if (string.IsNullOrEmpty(s_PickUpRequestGUID))
+            {
+                return false;
+            }
+            string GUID = s_PickUpRequestGUID;
+            s_PickUpRequestGUID = "";
+
+            if (!Result)
+            {
+                HUDMessage.AddMessage("Couldn't grab it!", true, true);
+                return true;
+            }
+
+            GameObject Obj = PdidTable.GetGameObject(GUID);
+            BaseAiHook Hook = Obj ? Obj.GetComponent<BaseAiHook>() : null;
+            // Could wake up while we were waiting for the answer
+            if (Hook && !Hook.m_IsActor && Hook.m_Item && Hook.m_Ai && Hook.m_Ai.m_CurrentMode == AiMode.Stunned)
+            {
+                s_PickingUp = true;
+                try
+                {
+                    Hook.m_Item.PickupWildlifeItem();
+                }
+                finally
+                {
+                    s_PickingUp = false;
+                }
+            }
+            return true;
+        }
+
         public static GameObject SpawnAnimal(string PrefabName, string GUID, string SpawnerGUID, Vector3 Position, Quaternion Rotation, int AiState, int PreviousState, bool IsActor)
         {
             GameObject Prefab = AssetManager.GetAssetFromGame<GameObject>(PrefabName);
@@ -118,6 +186,11 @@ namespace SkyCoopClient
 
         public static void HandleControlRequest(string PrefabName, string GUID, string SpawnerGUID, Vector3 Position, Quaternion Rotation, int AiState, bool IsBleeding, float Health, float BleedingMinutes, int PreviousState, Vector3 SpawnPose, float BleedingMinutesMax)
         {
+            if (IsTaken(GUID)) // Sent before the server knew
+            {
+                return;
+            }
+
             GameObject Obj = PdidTable.GetGameObject(GUID);
             if (Obj)
             {
@@ -404,16 +477,51 @@ namespace SkyCoopClient
                 if (!ModMain.IsMultiplayer()) { return true; }
 
                 Comps.BaseAiHook Hook = __instance.gameObject.GetComponent<Comps.BaseAiHook>();
-                if (Hook && Hook.m_IsActor)
+                return !(Hook && Hook.m_IsActor);
+            }
+        }
+        [HarmonyLib.HarmonyPatch(typeof(WildlifeItem), "PickupWildlifeItem")]
+        private static class WildlifeItem_PickupWildlifeItem
+        {
+            private static bool Prefix(WildlifeItem __instance)
+            {
+                if (!ModMain.IsMultiplayer() || s_PickingUp) { return true; }
+
+                Comps.BaseAiHook Hook = __instance.GetComponent<Comps.BaseAiHook>();
+                if (!Hook)
                 {
-                    return false;
+                    return true;
                 }
-                else
-                {
-                    //TODO: пока что так.
-                    __instance.m_CurrentHP = 0;
-                }
-                return true;
+
+                // Other player's game may run this animal, or they may be grabbing it as well. The server decides.
+                s_PickUpRequestGUID = Hook.m_GUID;
+                ClientSend.SendTryInteract(Hook.m_GUID);
+                return false;
+            }
+        }
+        // Which one of these two runs first is up to the game, the second one is ignored
+        [HarmonyLib.HarmonyPatch(typeof(WildlifeItem), "SpawnCarcass")]
+        private static class WildlifeItem_SpawnCarcass
+        {
+            private static void Prefix(WildlifeItem __instance, out string __state)
+            {
+                __state = GetHeldGUID(__instance);
+            }
+            private static void Postfix(string __state)
+            {
+                ReportTaken(__state);
+            }
+        }
+        [HarmonyLib.HarmonyPatch(typeof(WildlifeItem), "OnKilled")]
+        private static class WildlifeItem_OnKilled
+        {
+            private static void Prefix(WildlifeItem __instance, out string __state)
+            {
+                __state = GetHeldGUID(__instance);
+            }
+            private static void Postfix(string __state)
+            {
+                ReportTaken(__state);
             }
         }
     }

@@ -22,6 +22,7 @@ namespace SkyCoopServer
         public const float c_AnimalsRetakeMinDistance = 5;
         public const float c_AnimalsRespawnMinPlayerDistance = 150f; // Don't bring killed animals back in front of players
         public const float c_AnimalRetakeCooldown = 10;
+        public const int c_AiStateStunned = 20; // AiMode.Stunned of the game
         
         public class ServerConfig
         {
@@ -4585,6 +4586,19 @@ namespace SkyCoopServer
                     }
                 }
 
+                if (m_IsBeingHeld)
+                {
+                    if (IsHolderHere(ServerInstance, Scene)) // Never take it out of hands
+                    {
+                        NewClosestPlayer = m_Owner;
+                        BestDistance = 0;
+                    }
+                    else
+                    {
+                        m_IsBeingHeld = false;
+                    }
+                }
+
                 if(BestDistance > c_AnimalsSyncDistance)
                 {
                     NewClosestPlayer = -1;
@@ -4675,6 +4689,40 @@ namespace SkyCoopServer
                 }
             }
 
+            private bool IsHolderHere(Server ServerInstance, SceneData Scene)
+            {
+                return ServerInstance.m_PlayersData.GetPlayersOnScene(Scene.m_SceneName)
+                    .Any(Player => Player.m_PlayerID == m_Owner && Player.m_GamePlayState == PlayerData.GamePlayState.Alive);
+            }
+
+            // Only the owner's game runs the animal, so whoever picks it up has to become the owner first
+            public bool TryPickUp(Server ServerInstance, SceneData Scene, NetPeer Client, PlayerData Player)
+            {
+                if (!m_Active || m_Health <= 0)
+                {
+                    return false;
+                }
+
+                if (m_Owner != Player.m_PlayerID) // The owner knows better than us if it is still stunned
+                {
+                    if (m_AiState != c_AiStateStunned)
+                    {
+                        return false;
+                    }
+                    if (m_IsBeingHeld && IsHolderHere(ServerInstance, Scene))
+                    {
+                        return false;
+                    }
+
+                    m_Owner = Player.m_PlayerID;
+                    m_RetakeCooldown = c_AnimalRetakeCooldown;
+                    bool IsAurora = ServerInstance.m_Weather != null && ServerInstance.m_Weather.IsAurora();
+                    ServerSend.SendAnimalControlRequest(Client, GetPrefabName(IsAurora), m_GUID, m_SpawnerGUID, m_Position, m_Rotation, m_AiState, m_IsBleeding, m_Health, m_BleedingMinutes, m_AiStatePrevious, m_SpawnPos, m_BleedingMinutesMax);
+                }
+                m_IsBeingHeld = true;
+                return true;
+            }
+
             public bool EverEncounted()
             {
                 return m_AiState != -1;
@@ -4721,7 +4769,8 @@ namespace SkyCoopServer
                 }
             }
 
-            public void Death(Server ServerInstance, SceneData Scene)
+            // LeaveCarcass is false if the killer already has the carcass in the inventory
+            public void Death(Server ServerInstance, SceneData Scene, bool LeaveCarcass = true)
             {
                 SpawnRegionInstance Spawner = null;
                 if (!m_Summoned && Scene.m_AnimalSpawners.TryGetValue(m_SpawnerGUID, out Spawner))
@@ -4740,6 +4789,18 @@ namespace SkyCoopServer
                 }
                 Scene.m_Animals.Remove(m_GUID);
                 Logger.Log(ConsoleColor.DarkRed, $"{m_Prefab} {m_GUID} died");
+                if (!LeaveCarcass)
+                {
+                    foreach (PlayerData Player in ServerInstance.m_PlayersData.GetPlayersOnScene(Scene.m_SceneName))
+                    {
+                        NetPeer Peer = ServerInstance.GetClient(Player.m_PlayerID);
+                        if (Peer != null && Player.m_PlayerID != m_Owner)
+                        {
+                            ServerSend.SendAnimalRemoved(Peer, m_GUID);
+                        }
+                    }
+                    return;
+                }
                 CarcassSync.OnAnimalDied(ServerInstance, Scene, m_GUID, GetPrefabName(IsAurora), m_Position, m_Rotation, m_Owner);
             }
         }
