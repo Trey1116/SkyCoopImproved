@@ -251,6 +251,7 @@ namespace SkyCoop
             }
 
             WeatherHook.Update();
+            LightingReport.Update();
 
             GearSpawnsRipper.Update();
 
