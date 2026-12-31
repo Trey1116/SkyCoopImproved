@@ -384,6 +384,7 @@ namespace SkyCoopClient
                         }
                         else
                         {
+                            SnareSync.OnPutBack(gi);
                             SendDropItem(gi, 0, 0, true);
                         }
                     }
@@ -465,6 +466,7 @@ namespace SkyCoopClient
                         SkyCoop.Logger.Log($"PlaceMeshInWorld {gi.name}");
                         if (gi)
                         {
+                            SnareSync.OnPlaced(gi);
                             SendDropItem(gi, 0, 0, true);
                         }
                     }
@@ -520,6 +522,7 @@ namespace SkyCoopClient
                 }
                 else
                 {
+                    SnareSync.OnPutBack(Gear);
                     SendDropItem(Gear, 0, 0, true);
                 }
             }
@@ -633,6 +636,7 @@ namespace SkyCoopClient
 
                     if (__instance.m_Gear.m_InPlayerInventory)
                     {
+                        SnareSync.OnTakenToInventory();
                         s_LastPickedGearGUID = string.Empty;
                     }
                 }
@@ -898,6 +902,8 @@ namespace SkyCoopClient
                             break;
                     }
                 }
+
+                SnareSync.BeforeSend(gear, ref Style, ref TimeFinishAt);
 
                 Vector3 v3 = gear.gameObject.transform.position;
                 Quaternion rot = gear.gameObject.transform.rotation;
@@ -1323,6 +1329,7 @@ namespace SkyCoopClient
                 {
                     Gi.m_Bed.SetState(BedRollState.Rolled);
                 }
+                SnareSync.OnPickedUp(Gi, Data.m_Style, Data.m_GUID);
 
                 if (Data.m_GearName.StartsWith("GEAR_Uncooked") && !SkipWIPOverride)
                 {
@@ -1642,6 +1649,7 @@ namespace SkyCoopClient
                         s_LastGearTimeBeingCooked = 0;
                     }
                     s_LastPickedGearGUID = Visual.m_GUID;
+                    SnareSync.OnTryPickUp(Visual);
                     ClientSend.SendGearPickUp(Visual.m_GUID);
                 }
             }
