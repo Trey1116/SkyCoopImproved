@@ -695,7 +695,7 @@ namespace SkyCoopClient
         {
             if (!s_LastEveryoneIsSleeping)
             {
-                CameraFade.FinishFade();
+                ScreenFadeHook.ClearFade();
             }
         }
 
