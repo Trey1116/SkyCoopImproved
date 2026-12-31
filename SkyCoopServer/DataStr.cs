@@ -9,6 +9,8 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using System.Xml.Linq;
@@ -1839,6 +1841,15 @@ namespace SkyCoopServer
                 }
             }
 
+            public static bool IsEnabledForXP(List<string> EnabledForXP, List<string> DisabledForXP, string ExperienceMode)
+            {
+                if (EnabledForXP != null && EnabledForXP.Count > 0 && !EnabledForXP.Contains(ExperienceMode))
+                {
+                    return false;
+                }
+                return DisabledForXP == null || !DisabledForXP.Contains(ExperienceMode);
+            }
+
             public void SpawnGears(Server ServerInstance, DataStr.SceneLootSpawns LootData)
             {
                 if (LootData != null)
@@ -1916,9 +1927,9 @@ namespace SkyCoopServer
                                     {
                                         IndexToRemove = i2;
 
-                                        bool Spawn = true;
+                                        bool Spawn = IsEnabledForXP(Gear.EnabledForXP, Gear.DisabledForXP, ServerInstance.m_Config.m_ExperienceMode);
 
-                                        if (Gear.Chance < 99f)
+                                        if (Spawn && Gear.Chance < 99f)
                                         {
                                             Spawn = RNG.Range(0f, 100) < Gear.Chance * LootSpawnChanceScaler;
                                         }
@@ -2002,9 +2013,9 @@ namespace SkyCoopServer
                                     if (RandomValue <= CumulativeWeight)
                                     {
                                         IndexToRemove = i2;
-                                        bool Spawn = true;
+                                        bool Spawn = IsEnabledForXP(Gear.EnabledForXP, Gear.DisabledForXP, ServerInstance.m_Config.m_ExperienceMode);
 
-                                        if(Gear.Chance < 99f)
+                                        if (Spawn && Gear.Chance < 99f)
                                         {
                                             Spawn = RNG.Range(0f, 100) < Gear.Chance * LootSpawnChanceScaler;
                                         }
@@ -2026,6 +2037,11 @@ namespace SkyCoopServer
                     }
                     foreach (LooseGearSpawn Spawner in LootData.LooseGearSpawns)
                     {
+                        if (!IsEnabledForXP(Spawner.EnabledForXP, Spawner.DisabledForXP, ServerInstance.m_Config.m_ExperienceMode))
+                        {
+                            continue;
+                        }
+
                         bool Spawn = true;
                         if (Spawner.Chance < 99f)
                         {
@@ -3960,12 +3976,33 @@ namespace SkyCoopServer
                 }
             }
 
+            // The gear spawn files can list one scene several times with the same spawns in it.
+            // Only add the spawns this scene doesn't have yet, so its loot isn't multiplied.
             public void Join(SceneLootSpawns Other)
             {
                 if(Other != null)
                 {
-                    Clone(Other);
+                    PrefabSpawns.AddRange(GetNewSpawns(PrefabSpawns, Other.PrefabSpawns));
+                    RandomSpawnObjects.AddRange(GetNewSpawns(RandomSpawnObjects, Other.RandomSpawnObjects));
+                    LooseGearSpawns.AddRange(GetNewSpawns(LooseGearSpawns, Other.LooseGearSpawns));
+                    RadialSpawns.AddRange(GetNewSpawns(RadialSpawns, Other.RadialSpawns));
+                    SpawnGearVariants.AddRange(GetNewSpawns(SpawnGearVariants, Other.SpawnGearVariants));
                 }
+            }
+
+            private static List<T> GetNewSpawns<T>(List<T> Existing, List<T> Added)
+            {
+                if (Added == null)
+                {
+                    return new List<T>();
+                }
+
+                JsonSerializerOptions Options = new JsonSerializerOptions
+                {
+                    NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
+                };
+                HashSet<string> Known = new HashSet<string>(Existing.Select(Spawn => JsonSerializer.Serialize(Spawn, Options)));
+                return Added.Where(Spawn => !Known.Contains(JsonSerializer.Serialize(Spawn, Options))).ToList();
             }
         }
 
