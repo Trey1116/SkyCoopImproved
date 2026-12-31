@@ -885,6 +885,11 @@ namespace SkyCoopClient
 
                 if (gear.m_FlareItem)
                 {
+                    // A paused flare is lit but put away, so it is dropped as a lit one.
+                    if (gear.m_FlareItem.m_State == FlareState.Paused)
+                    {
+                        gear.m_FlareItem.m_State = FlareState.Burning;
+                    }
                     TimeFinishAt = ModMain.Client.m_LastServerTime + ((gear.m_FlareItem.GetModifiedBurnLifetimeMinutes()-gear.m_FlareItem.m_ElapsedBurnMinutes) / 60f);
                     //SkyCoop.Logger.Log(ConsoleColor.Green, $"m_LastServerTime {ModMain.Client.m_LastServerTime} gear.m_FlareItem.m_ElapsedBurnMinutes {gear.m_FlareItem.m_ElapsedBurnMinutes} FinishAt {TimeFinishAt}");
                 }
@@ -918,11 +923,6 @@ namespace SkyCoopClient
                             Style = 0;
                             break;
                         case FlareState.Burning:
-                            Style = 1;
-                            break;
-                        case FlareState.Paused:
-                            // Opening the inventory pauses a lit flare in the hands. It is still lit when dropped from there.
-                            gear.m_FlareItem.m_State = FlareState.Burning;
                             Style = 1;
                             break;
                         case FlareState.BurnedOut:
