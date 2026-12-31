@@ -779,6 +779,7 @@ namespace SkyCoopClient
                     if (PlayersManager.m_LocalPlayerData.m_LastSentWorking)
                     {
                         BreakDownHook.SlowDown();
+                        BodyHarvestHook.SlowDown();
                         CraftingHook.SlowDown();
                     }
 
@@ -888,6 +889,7 @@ namespace SkyCoopClient
                     if (PlayersManager.m_LocalPlayerData.m_LastSentWorking)
                     {
                         BreakDownHook.SpeedUp();
+                        BodyHarvestHook.SpeedUp();
                         CraftingHook.SpeedUp();
                     }
                 }

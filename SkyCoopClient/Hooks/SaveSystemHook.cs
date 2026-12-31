@@ -43,6 +43,14 @@ namespace SkyCoopClient
             }
         }
 
+        // Loading a save fills these again. A new character has no save, and would keep what the previous one collected
+        // and read in another world.
+        public static void ClearCharacterData()
+        {
+            m_CollectedDupes.Clear();
+            m_BooksProgress.Clear();
+        }
+
         public static Il2CppSystem.Collections.Generic.Dictionary<string, float> Save_BooksProgress()
         {
             Il2CppSystem.Collections.Generic.Dictionary<string, float> Dict = new Il2CppSystem.Collections.Generic.Dictionary<string, float>();
