@@ -48,7 +48,7 @@ namespace SkyCoop
             }
 
             // You sit there for the whole time, so it costs the whole time
-            LongActionHook.KeepHours();
+            LongActionHook.KeepHours(true);
             Bar.Launch(Localization.Get("GAMEPLAY_PassTime"), Mathf.Clamp(Hours * c_RealSecondsPerHour, c_MinRealSeconds, c_MaxRealSeconds), Hours * 60f, 0.0f, "", null, true, false, null);
             s_Pending = Skip;
         }

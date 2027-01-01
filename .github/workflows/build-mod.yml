@@ -51,6 +51,16 @@ jobs:
           path: dist
           if-no-files-found: error
 
+      # Plays the mod by itself in the real game, see packaging/GameTest. Not part of a release.
+      - name: Build the game test
+        run: dotnet build packaging/GameTest/GameTest.csproj -c Release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SkyCoopGameTest-${{ github.sha }}
+          path: packaging/GameTest/bin/Release/net6.0/SkyCoopGameTest.dll
+          if-no-files-found: error
+
   test-installer:
     needs: build
     runs-on: windows-latest

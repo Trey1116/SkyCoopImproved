@@ -13,6 +13,9 @@ using System.Reflection;
 //This tells MelonLoader that the mod is only for The Long Dark.
 [assembly: MelonGame("Hinterland", "TheLongDark")]
 
+// packaging/GameTest plays the mod in the real game
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SkyCoopGameTest")]
+
 internal static class BuildInfo
 {
 	internal const string ModName = "Sky Co-op REBORN";

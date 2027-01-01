@@ -27,12 +27,16 @@ namespace SkyCoopClient
         private static float s_ElapsedSeconds = 0;
         private static bool s_Running = false; // False while paused
         private static int s_KeepHoursFrame = -1;
+        private static bool s_FireBurnsToo = false;
+        private static bool s_KeepWarming = false;
         private static bool s_ByPass = false;
 
         // The next action that starts in this frame costs exactly the hours it asks for.
-        public static void KeepHours()
+        // FireBurnsToo is for actions that burn the fire for that time as well, so they may warm you up for all of it.
+        public static void KeepHours(bool FireBurnsToo = false)
         {
             s_KeepHoursFrame = Time.frameCount;
+            s_FireBurnsToo = FireBurnsToo;
         }
 
         public static bool IsWorking()
@@ -77,6 +81,7 @@ namespace SkyCoopClient
 
                 bool Keep = s_KeepHoursFrame == Time.frameCount;
                 s_KeepHoursFrame = -1;
+                s_KeepWarming = Keep && s_FireBurnsToo;
 
                 s_Hours = Mathf.Max(0, gameTimeHours);
                 s_ChargedHours = s_Hours * (Keep ? 1f : c_DurationScale) * Settings.m_Options.m_LongActionCost / 100f;
@@ -101,6 +106,37 @@ namespace SkyCoopClient
 
         // The needs all read the time scale themselves. Only they see the skipped time, so that fires, food, weather and
         // animals stay on the shared clock.
+        private static float GetNeedsScale()
+        {
+            return s_RealSeconds / (s_ChargedHours * GetClockScale());
+        }
+
+        // How many times faster than the clock the needs run right now, 1 when nothing is going on.
+        private static float GetNeedsSpeed()
+        {
+            if (!IsWorking() || s_ChargedHours <= 0) { return 1f; }
+
+            return Mathf.Max(1f, GameManager.GetUniStorm().m_DayLengthScale / GetNeedsScale());
+        }
+
+        private static float BeginNeeds()
+        {
+            if (GetNeedsSpeed() <= 1f) { return 0; }
+
+            UniStormWeatherSystem Uni = GameManager.GetUniStorm();
+            float Before = Uni.m_DayLengthScale;
+            Uni.m_DayLengthScale = GetNeedsScale();
+            return Before;
+        }
+
+        private static void EndNeeds(float Before)
+        {
+            if (Before > 0)
+            {
+                GameManager.GetUniStorm().m_DayLengthScale = Before;
+            }
+        }
+
         [HarmonyLib.HarmonyPatch]
         private static class Needs_Update
         {
@@ -109,30 +145,67 @@ namespace SkyCoopClient
                 yield return HarmonyLib.AccessTools.Method(typeof(Hunger), "Update");
                 yield return HarmonyLib.AccessTools.Method(typeof(Thirst), "Update");
                 yield return HarmonyLib.AccessTools.Method(typeof(Fatigue), "Update");
-                yield return HarmonyLib.AccessTools.Method(typeof(Freezing), "Update");
                 yield return HarmonyLib.AccessTools.Method(typeof(Condition), "Update");
             }
 
             private static void Prefix(out float __state)
             {
-                __state = 0;
-                if (!IsWorking() || s_ChargedHours <= 0) { return; }
-
-                UniStormWeatherSystem Uni = GameManager.GetUniStorm();
-                float Scale = s_RealSeconds / (s_ChargedHours * GetClockScale());
-                if (Scale < Uni.m_DayLengthScale)
-                {
-                    __state = Uni.m_DayLengthScale;
-                    Uni.m_DayLengthScale = Scale;
-                }
+                __state = BeginNeeds();
             }
 
             private static void Postfix(float __state)
             {
-                if (__state > 0)
+                EndNeeds(__state);
+            }
+        }
+
+        [HarmonyLib.HarmonyPatch(typeof(Freezing), "Update")]
+        private static class Freezing_Update
+        {
+            private static void Prefix(Freezing __instance, out (float Scale, float Cold, float Speed) __state)
+            {
+                __state = (0, __instance.m_CurrentFreezing, GetNeedsSpeed());
+                __state.Scale = BeginNeeds();
+            }
+
+            // The fire next to you only burns for a few seconds, so it can't warm you up for hours. Getting colder counts
+            // in full.
+            private static void Postfix(Freezing __instance, (float Scale, float Cold, float Speed) __state)
+            {
+                EndNeeds(__state.Scale);
+
+                float Warmed = __state.Cold - __instance.m_CurrentFreezing;
+                if (__state.Scale > 0 && Warmed > 0 && !s_KeepWarming)
                 {
-                    GameManager.GetUniStorm().m_DayLengthScale = __state;
+                    __instance.m_CurrentFreezing = __state.Cold - Warmed / __state.Speed;
                 }
+            }
+        }
+
+        // Tea, coffee and the like wear off in the same time that you pay for
+        [HarmonyLib.HarmonyPatch(typeof(PlayerManager), "UpdateBuffDurations")]
+        private static class PlayerManager_UpdateBuffDurations
+        {
+            private static void Prefix(ref float realtimeSeconds)
+            {
+                realtimeSeconds *= GetNeedsSpeed();
+            }
+        }
+
+        // The panels for snow shelters show the original time, so that is what it costs. A shelter is worth a whole night.
+        [HarmonyLib.HarmonyPatch]
+        private static class SnowShelter_Work
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                yield return HarmonyLib.AccessTools.Method(typeof(Panel_SnowShelterBuild), "OnBuild");
+                yield return HarmonyLib.AccessTools.Method(typeof(Panel_SnowShelterBuild), "Update"); // Has its own copy of OnBuild()
+                yield return HarmonyLib.AccessTools.Method(typeof(Panel_SnowShelterInteract), "OnInteractionCommon");
+            }
+
+            private static void Prefix()
+            {
+                KeepHours();
             }
         }
 
