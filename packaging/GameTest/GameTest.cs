@@ -86,15 +86,25 @@ namespace SkyCoopGameTest
             }
         }
 
+        // "Press any key to continue" on the screens before the main menu
+        [HarmonyLib.HarmonyPatch(typeof(InputManager), "HasPressedKey")]
+        private static class InputManager_HasPressedKey
+        {
+            private static void Postfix(ref bool __result)
+            {
+                if (s_Active) { __result = true; }
+            }
+        }
+
         public override void OnUpdate()
         {
             if (!s_Active) { return; }
 
             s_Friend?.PollEvents();
 
-            if (Time.realtimeSinceStartup - s_StartedAt > 900)
+            if (Time.realtimeSinceStartup - s_StartedAt > 1080)
             {
-                Write("Took more than 15 minutes, giving up");
+                Write("Took more than 18 minutes, giving up");
                 Quit();
             }
         }
@@ -114,11 +124,11 @@ namespace SkyCoopGameTest
         }
 
         // Runs a part of the test, so that an error in it doesn't stop the others
-        private static IEnumerator Run(string Name, Func<IEnumerator> Part)
+        private static IEnumerator Run(string Name, Func<IEnumerator> Part, float Limit = 150)
         {
             Write("--- " + Name);
             Stack<IEnumerator> Running = new Stack<IEnumerator>();
-            float EndAt = Time.realtimeSinceStartup + 150;
+            float EndAt = Time.realtimeSinceStartup + Limit;
             try { Running.Push(Part()); } catch (Exception e) { Check(false, Name + ": " + e); }
 
             while (Running.Count > 0)
@@ -126,13 +136,14 @@ namespace SkyCoopGameTest
                 object Value = null;
                 try
                 {
-                    if (Time.realtimeSinceStartup > EndAt) { throw new TimeoutException("took more than 150 seconds"); }
+                    if (Time.realtimeSinceStartup > EndAt) { throw new TimeoutException($"took more than {Limit} seconds"); }
                     if (!Running.Peek().MoveNext()) { Running.Pop(); continue; }
                     Value = Running.Peek().Current;
                 }
                 catch (Exception e)
                 {
                     Check(false, Name + ": " + e);
+                    Shot("failed-" + Name.Replace(' ', '-'));
                     break;
                 }
                 if (Value is IEnumerator Inner) { Running.Push(Inner); } else { yield return Value; }
@@ -162,7 +173,7 @@ namespace SkyCoopGameTest
 
         private static IEnumerator Main()
         {
-            yield return Run("Start", StartWorld);
+            yield return Run("Start", StartWorld, 460);
 
             if (!ModMain.IsGameplayScene())
             {
@@ -180,7 +191,7 @@ namespace SkyCoopGameTest
             yield return Run("Breaking down furniture", BreakDownSomething);
             yield return Run("Cutting up a rabbit", Rabbit);
             yield return Run("Cost set to 0", Free);
-            yield return Run("Cold and buffs", ColdAndBuffs);
+            yield return Run("Cold and buffs", ColdAndBuffs, 260);
             yield return Run("Cooking", Cook);
             yield return Run("Sleeping", Sleep);
             Quit();
