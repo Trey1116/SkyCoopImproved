@@ -189,6 +189,9 @@ namespace SkyCoopGameTest
                 InterfaceManager.TrySetPanelEnabled<Panel_Crafting>(false);
                 InterfaceManager.TrySetPanelEnabled<Panel_BreakDown>(false);
                 InterfaceManager.TrySetPanelEnabled<Panel_BodyHarvest>(false);
+                InterfaceManager.TrySetPanelEnabled<Panel_SnowShelterBuild>(false);
+                InterfaceManager.TrySetPanelEnabled<Panel_SnowShelterInteract>(false);
+                InterfaceManager.TrySetPanelEnabled<Panel_Inventory>(false);
             }
             catch (Exception) { }
             yield return new WaitForSecondsRealtime(3);
@@ -226,13 +229,16 @@ namespace SkyCoopGameTest
             yield return Run("Reading", Read);
             yield return Run("Cancel reading", CancelRead);
             yield return Run("Taking clothes apart", TakeApart);
-            yield return Run("Crafting", Craft);
+            yield return Run("Crafting", Craft, 200);
             yield return Run("Breaking down furniture", BreakDownSomething);
             yield return Run("Cutting up a rabbit", Rabbit);
+            yield return Run("Repairing", Repair);
+            yield return Run("Sharpening", Sharpen);
             yield return Run("Cost set to 0", Free);
             yield return Run("Cold and buffs", ColdAndBuffs, 260);
             yield return Run("Cooking", Cook);
             yield return Run("Sleeping", Sleep);
+            yield return Run("Snow shelter", Shelter);
             Quit();
         }
 
@@ -481,12 +487,12 @@ namespace SkyCoopGameTest
             Panel.Enable(true, false);
             yield return new WaitForSecondsRealtime(2);
 
-            // The longest one that needs no tool, water or fire
+            // The longest one that needs no water or powder
             BlueprintData Best = null;
             Write($"  {Panel.m_Blueprints.Count} blueprints");
             foreach (BlueprintData Blueprint in Panel.m_Blueprints)
             {
-                if (Blueprint.m_RequiresLitFire || Blueprint.m_RequiredTool || Blueprint.m_RequiredGear == null || Blueprint.m_RequiredGear.Length == 0) { continue; }
+                if (Blueprint.m_RequiredGear == null || Blueprint.m_RequiredGear.Length == 0) { continue; }
                 if (Blueprint.m_RequiredPowder != null && Blueprint.m_RequiredPowder.Length > 0 || Blueprint.m_RequiredLiquid != null && Blueprint.m_RequiredLiquid.Length > 0) { continue; }
                 if (Blueprint.m_UsesPhoto || Blueprint.Locked || Blueprint.GetCraftedResult() == null) { continue; }
                 if (Best == null || Blueprint.m_DurationMinutes > Best.m_DurationMinutes) { Best = Blueprint; }
@@ -494,6 +500,8 @@ namespace SkyCoopGameTest
             if (Best == null) { throw new Exception("no blueprint"); }
             Write($"  {Best.name}, {Best.m_DurationMinutes} minutes, made at {Best.m_RequiredCraftingLocation}");
             Best.m_RequiredCraftingLocation = CraftingLocation.Anywhere; // There is no workbench here
+            Best.m_RequiredTool = null;
+            Best.m_RequiresLitFire = false;
             foreach (var Need in Best.m_RequiredGear)
             {
                 Give(Need.m_Item.name, Math.Max(1, Need.m_Count));
@@ -512,7 +520,7 @@ namespace SkyCoopGameTest
             Panel.RefreshSelectedBlueprint(Index);
             yield return null;
             Needs();
-            float Hours = Panel.GetFinalCraftingTimeWithAllModifiers() / 60f;
+            float Hours = Mathf.Max(0.12f, Panel.GetFinalCraftingTimeWithAllModifiers() / 60f); // The game's own minimum
             int Items = GameManager.GetInventoryComponent().m_Items.Count;
             Body Before = Measure();
             Panel.OnBeginCrafting();
@@ -579,13 +587,107 @@ namespace SkyCoopGameTest
             Check(GameManager.GetInventoryComponent().NumGearInInventory("GEAR_RawMeatRabbit") > 0, "got the meat");
         }
 
+        // What the mod is going to charge for the action that just started
+        private static float Charged()
+        {
+            return (float)typeof(LongActionHook).GetField("s_ChargedHours", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
+        }
+
+        private static IEnumerator Repair()
+        {
+            Give("GEAR_SewingKit");
+            Give("GEAR_Cloth", 5);
+            GearItem Coat = Give("GEAR_CottonShirt");
+            Coat.SetNormalizedHP(0.4f, true);
+            float Had = Coat.GetNormalizedCondition();
+            Panel_Inventory_Examine Panel = Examine(Coat);
+            yield return new WaitForSecondsRealtime(1);
+            Panel.OnSelectRepairButton();
+            yield return new WaitForSecondsRealtime(1);
+            Needs();
+            Body Before = Measure();
+            Panel.OnRepair();
+            yield return new WaitForSecondsRealtime(1);
+            Check(Panel.IsRepairing(), "is working");
+            float Hours = Charged();
+            yield return Until(() => !Panel.IsRepairing(), 40, "the end");
+            yield return null;
+            Compare("repairing a shirt", Before, Hours);
+            Write($"  condition {N(Had)} to {N(Coat.GetNormalizedCondition())}, repairing can fail");
+        }
+
+        private static IEnumerator Sharpen()
+        {
+            Give("GEAR_SharpeningStone");
+            GearItem Knife = Give("GEAR_Knife");
+            Knife.SetNormalizedHP(0.4f, true);
+            float Had = Knife.GetNormalizedCondition();
+            Panel_Inventory_Examine Panel = Examine(Knife);
+            yield return new WaitForSecondsRealtime(1);
+            Panel.OnSelectSharpenButton();
+            yield return new WaitForSecondsRealtime(1);
+            Needs();
+            Body Before = Measure();
+            Panel.OnSharpen();
+            yield return new WaitForSecondsRealtime(1);
+            Check(Panel.IsSharpening(), "is working");
+            float Hours = Charged();
+            yield return Until(() => !Panel.IsSharpening(), 40, "the end");
+            yield return null;
+            Compare("sharpening a knife", Before, Hours);
+            Check(Knife.GetNormalizedCondition() > Had, $"condition {N(Had)} to {N(Knife.GetNormalizedCondition())}");
+        }
+
+        // Only the cost: there is no snow in here
+        private static IEnumerator Shelter()
+        {
+            Give("GEAR_Stick", 20);
+            Give("GEAR_Cloth", 10);
+            SnowShelter Shelter = GameManager.GetSnowShelterManager().InstantiateSnowShelter();
+            Shelter.transform.position = GameManager.GetPlayerTransform().position + GameManager.GetPlayerTransform().forward * 2.5f;
+            Panel_SnowShelterBuild Panel = InterfaceManager.GetPanel<Panel_SnowShelterBuild>();
+            Panel.SetSnowShelterInstance(Shelter);
+            Panel.Enable(true);
+            yield return new WaitForSecondsRealtime(1);
+            Needs();
+            float Hours = Panel.m_DurationHours;
+            Write($"  the panel says {N(Hours * 60)} minutes");
+            Body Before = Measure();
+            Panel.OnBuild();
+            yield return new WaitForSecondsRealtime(1);
+            Check(Panel.IsBuilding(), "is building");
+            Shot("shelter");
+            yield return Until(() => !Panel.IsBuilding(), 40, "the end");
+            yield return null;
+            Compare("building a snow shelter", Before, Hours);
+            yield return new WaitForSecondsRealtime(3);
+
+            Shelter = SnowShelterManager.m_SnowShelters.Count > 0 ? SnowShelterManager.m_SnowShelters[0] : null;
+            if (!Shelter) { throw new Exception("the shelter is gone"); }
+            Panel_SnowShelterInteract Use = InterfaceManager.GetPanel<Panel_SnowShelterInteract>();
+            Use.SetSnowShelterInstance(Shelter);
+            Use.Enable(true);
+            yield return new WaitForSecondsRealtime(1);
+            Use.OnSelectDismantleButton();
+            yield return new WaitForSecondsRealtime(0.5f);
+            Needs();
+            Hours = Shelter.m_MinutesToDismantle / 60f;
+            Before = Measure();
+            Use.OnDismantle();
+            yield return new WaitForSecondsRealtime(1);
+            Check(Use.IsDismantling(), "is dismantling");
+            yield return Until(() => !Use.IsDismantling(), 40, "the end");
+            yield return null;
+            Compare("dismantling it", Before, Hours);
+        }
+
         private static IEnumerator Free()
         {
             int Was = Settings.m_Options.m_LongActionCost;
             Settings.m_Options.m_LongActionCost = 0;
             try
             {
-                Panel_Inventory_Examine Panel = Examine(s_Book);
+                Panel_Inventory_Examine Panel = Examine(Give("GEAR_BookFireStarting"));
                 yield return new WaitForSecondsRealtime(1);
                 Needs();
                 Panel.m_HoursToRead = 60;
@@ -617,7 +719,7 @@ namespace SkyCoopGameTest
             if (!s_Fire) { throw new Exception("no stove here"); }
 
             PlayerManager PM = GameManager.GetPlayerManagerComponent();
-            Panel_Inventory_Examine Panel = Examine(s_Book);
+            Panel_Inventory_Examine Panel = Examine(Give("GEAR_BookCooking"));
 
             // Without a fire, in the cold
             Freezing Cold = GameManager.GetFreezingComponent();
