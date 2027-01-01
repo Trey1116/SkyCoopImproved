@@ -29,6 +29,7 @@ namespace SkyCoop
         {
             Client = new Client();
             Server.OnLogEvent += Logger.HandleServerLog;
+            Server.OnAutoSaved += CharacterAutosave.OnWorldSaved;
 
             DebugConsole.RegisterCommands();
             Settings.Init();
@@ -271,6 +272,8 @@ namespace SkyCoop
                     }
                 }
             }
+
+            CharacterAutosave.Update();
         }
 
         public static string GetCurrentSceneName()

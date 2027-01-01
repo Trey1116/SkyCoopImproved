@@ -40,6 +40,8 @@ namespace SkyCoopServer
             OnLogEvent?.Invoke(Data);
         }
 
+        public static event Action? OnAutoSaved;
+
         // Time
         public const int c_AutoSavePeriod = 300;
 
@@ -336,6 +338,7 @@ namespace SkyCoopServer
                         s_AutoSaveSeconds = c_AutoSavePeriod;
                         Logger.Log(ConsoleColor.Green, $"Doing auto save...");
                         SaveToFile();
+                        OnAutoSaved?.Invoke();
                         Logger.Log(ConsoleColor.Green, $"Next auto-save in {s_AutoSaveSeconds} seconds");
                     }
                 }
