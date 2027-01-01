@@ -181,13 +181,9 @@ namespace SkyCoop
 
         public static bool IsCurrentWorking()
         {
-            Panel_Inventory_Examine Panel_Inventory_Examine = InterfaceManager.GetPanel<Panel_Inventory_Examine>();
-            if (Panel_Inventory_Examine)
+            if (CraftingHook.IsActionInProgress(InterfaceManager.GetPanel<Panel_Inventory_Examine>()))
             {
-                if(Panel_Inventory_Examine.m_ActionInProgressWindow.activeSelf && !Panel_Inventory_Examine.IsReading())
-                {
-                    return true;
-                }
+                return true;
             }
             Panel_BreakDown Panel_BreakDown = InterfaceManager.GetPanel<Panel_BreakDown>();
             if (Panel_BreakDown)
