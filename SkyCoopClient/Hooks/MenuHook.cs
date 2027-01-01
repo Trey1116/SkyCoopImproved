@@ -1107,6 +1107,7 @@ namespace SkyCoop
         {
             public static void Postfix(SaveGameSystem __instance, string name, string sceneSaveName)
             {
+                CharacterAutosave.OnCharacterSaved();
                 if (TryGetCharacterSaveLabel(out string Label))
                 {
                     SkyCoop.Logger.Log($"SaveGame name {name} label {Label}");
