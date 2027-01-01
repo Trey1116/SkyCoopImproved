@@ -494,7 +494,7 @@ namespace SkyCoopGameTest
             {
                 if (Blueprint.m_RequiredGear == null || Blueprint.m_RequiredGear.Length == 0) { continue; }
                 if (Blueprint.m_RequiredPowder != null && Blueprint.m_RequiredPowder.Length > 0 || Blueprint.m_RequiredLiquid != null && Blueprint.m_RequiredLiquid.Length > 0) { continue; }
-                if (Blueprint.m_UsesPhoto || Blueprint.Locked || Blueprint.GetCraftedResult() == null) { continue; }
+                if (Blueprint.m_UsesPhoto || Blueprint.Locked || (int)Blueprint.m_CraftingResultType != 0 || Blueprint.GetCraftedResult() == null) { continue; }
                 if (Best == null || Blueprint.m_DurationMinutes > Best.m_DurationMinutes) { Best = Blueprint; }
             }
             if (Best == null) { throw new Exception("no blueprint"); }
@@ -520,6 +520,10 @@ namespace SkyCoopGameTest
             Panel.RefreshSelectedBlueprint(Index);
             yield return null;
             Needs();
+            // Long crafts offer to work on it for half an hour at a time. Do all of it.
+            CraftingRequirementTimeSelect Select = Panel.m_RequirementContainer.m_TimeSelect;
+            Write($"  panel offers {Select.m_DisplayedCraftingTime} of {Select.m_TotalCraftingTime} minutes");
+            Select.m_DisplayedCraftingTime = Select.m_TotalCraftingTime;
             float Hours = Mathf.Max(0.12f, Panel.GetFinalCraftingTimeWithAllModifiers() / 60f); // The game's own minimum
             int Items = GameManager.GetInventoryComponent().m_Items.Count;
             Body Before = Measure();
@@ -606,13 +610,17 @@ namespace SkyCoopGameTest
             yield return new WaitForSecondsRealtime(1);
             Needs();
             Body Before = Measure();
+            Write($"  can repair {Panel.CanRepair()}, takes {Coat.m_Repairable.m_DurationMinutes} minutes before skills");
             Panel.OnRepair();
+            yield return null;
+            if (!Panel.IsRepairing()) { Panel.OnSelectRepairTool(); }
             yield return new WaitForSecondsRealtime(1);
             Check(Panel.IsRepairing(), "is working");
             float Hours = Charged();
             yield return Until(() => !Panel.IsRepairing(), 40, "the end");
             yield return null;
             Compare("repairing a shirt", Before, Hours);
+            Write($"  charged {N(Hours * 60)} minutes");
             Write($"  condition {N(Had)} to {N(Coat.GetNormalizedCondition())}, repairing can fail");
         }
 
