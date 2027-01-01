@@ -97,6 +97,24 @@ namespace SkyCoopGameTest
             }
         }
 
+        // The same on the loading screen
+        private static bool s_Loading = false;
+
+        [HarmonyLib.HarmonyPatch(typeof(InputManager), "AnyButtonsOrKeysPressed")]
+        private static class InputManager_AnyButtonsOrKeysPressed
+        {
+            private static void Postfix(ref bool __result)
+            {
+                if (s_Active && s_Loading) { __result = true; }
+            }
+        }
+
+        private static bool IsLoading()
+        {
+            Panel_Loading Panel = InterfaceManager.GetPanel<Panel_Loading>();
+            return Panel && Panel.gameObject.activeInHierarchy;
+        }
+
         public override void OnUpdate()
         {
             if (!s_Active) { return; }
@@ -265,7 +283,11 @@ namespace SkyCoopGameTest
             ModMain.Client.ConnectToServer("localhost");
 
             yield return Until(() => ModMain.IsGameplayScene() && Me() != null && Me().m_GamePlayState == DataStr.PlayerData.GamePlayState.Alive && GameManager.GetPlayerManagerComponent(), 140, "the world");
-            yield return new WaitForSecondsRealtime(12);
+            yield return new WaitForSecondsRealtime(5);
+            s_Loading = true;
+            yield return Until(() => !IsLoading(), 90, "the loading screen to go away");
+            s_Loading = false;
+            yield return new WaitForSecondsRealtime(8);
             Write($"In {ModMain.GetCurrentSceneName()}, {ExperienceModeManager.GetCurrentExperienceModeType()}");
 
             // The friend
@@ -459,17 +481,19 @@ namespace SkyCoopGameTest
             Panel.Enable(true, false);
             yield return new WaitForSecondsRealtime(2);
 
-            // The longest one that needs nothing but materials
+            // The longest one that needs no tool, water or fire
             BlueprintData Best = null;
+            Write($"  {Panel.m_Blueprints.Count} blueprints");
             foreach (BlueprintData Blueprint in Panel.m_Blueprints)
             {
-                if (Blueprint.m_RequiredCraftingLocation != CraftingLocation.Anywhere || Blueprint.m_RequiresLitFire || Blueprint.m_RequiredTool || Blueprint.m_RequiredGear == null || Blueprint.m_RequiredGear.Length == 0) { continue; }
+                if (Blueprint.m_RequiresLitFire || Blueprint.m_RequiredTool || Blueprint.m_RequiredGear == null || Blueprint.m_RequiredGear.Length == 0) { continue; }
                 if (Blueprint.m_RequiredPowder != null && Blueprint.m_RequiredPowder.Length > 0 || Blueprint.m_RequiredLiquid != null && Blueprint.m_RequiredLiquid.Length > 0) { continue; }
                 if (Blueprint.m_UsesPhoto || Blueprint.Locked || Blueprint.GetCraftedResult() == null) { continue; }
                 if (Best == null || Blueprint.m_DurationMinutes > Best.m_DurationMinutes) { Best = Blueprint; }
             }
             if (Best == null) { throw new Exception("no blueprint"); }
-            Write($"  {Best.name}, {Best.m_DurationMinutes} minutes");
+            Write($"  {Best.name}, {Best.m_DurationMinutes} minutes, made at {Best.m_RequiredCraftingLocation}");
+            Best.m_RequiredCraftingLocation = CraftingLocation.Anywhere; // There is no workbench here
             foreach (var Need in Best.m_RequiredGear)
             {
                 Give(Need.m_Item.name, Math.Max(1, Need.m_Count));
@@ -518,6 +542,7 @@ namespace SkyCoopGameTest
             yield return new WaitForSecondsRealtime(1);
             Needs();
             float Hours = Panel.m_DurationHours;
+            Write($"  the panel says {N(Hours * 60)} minutes");
             Body Before = Measure();
             Panel.OnBreakDown();
             yield return new WaitForSecondsRealtime(1);
@@ -537,11 +562,12 @@ namespace SkyCoopGameTest
             Panel_BodyHarvest Panel = InterfaceManager.GetPanel<Panel_BodyHarvest>();
             Panel.Enable(true, Body, false, ComingFromScreenCategory.NotUI);
             yield return new WaitForSecondsRealtime(1);
-            for (int i = 0; i < 4; i++) { Panel.OnIncreaseMeatHarvest(); }
+            for (int i = 0; i < 4; i++) { Panel.OnIncreaseMeatHarvest(); yield return null; }
             Panel.OnIncreaseHideHarvest();
             yield return new WaitForSecondsRealtime(0.5f);
             Needs();
             float Hours = Mathf.Max(1, Mathf.RoundToInt(Panel.m_HarvestTimeMinutes * LongActionHook.c_DurationScale)) / 60f;
+            Write($"  {Panel.m_Tools.Count} tools, meat {N(FireHook.ConvertWeightVolume(Panel.m_MenuItem_Meat.HarvestAmount))} kg");
             Write($"  {N(Meat)} kg, original time {N(Panel.m_HarvestTimeMinutes)} minutes");
             Body Before = Measure();
             Panel.OnHarvest();

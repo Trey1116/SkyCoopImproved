@@ -1270,7 +1270,10 @@ namespace SkyCoopClient
                 {
                     if (GameManager.m_SceneTransitionData != null)
                     {
-                        __result = (GameManager.m_SceneTransitionData.m_GameRandomSeed + ModMain.GetDeterministicSeed(GameManager.m_SceneTransitionData.m_SceneSaveFilenameCurrent)) ^ seed;
+                        // Not set yet while a new character loads into a building
+                        string Scene = GameManager.m_SceneTransitionData.m_SceneSaveFilenameCurrent;
+                        if (string.IsNullOrEmpty(Scene)) { Scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name; }
+                        __result = (GameManager.m_SceneTransitionData.m_GameRandomSeed + ModMain.GetDeterministicSeed(Scene)) ^ seed;
                     }
                 }
             }
