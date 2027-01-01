@@ -124,6 +124,7 @@ namespace SkyCoopServer
             ServerCougarThreat,
             ClientCougarSupport,
             ClientCougarProvoked,
+            ClientJoinStage,
         }
 
         public enum SquadResponce

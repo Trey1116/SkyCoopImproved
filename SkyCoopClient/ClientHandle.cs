@@ -62,8 +62,25 @@ namespace SkyCoop
 
             ModMain.Client.m_IsReady = true;
             ModMain.Client.ProcessAllDelayedPackages();
+            ModMain.Client.m_Join.OnServerData();
             MenuHook.RemovePleaseWait();
-            ModMain.SetupSurvivalSettings(CFG.m_ExperienceMode, CFG.m_Seed, CFG.m_SceneToSpawn);
+
+            string Problem;
+            try
+            {
+                Problem = ModMain.SetupSurvivalSettings(CFG.m_ExperienceMode, CFG.m_Seed, CFG.m_SceneToSpawn);
+            }
+            catch (Exception e)
+            {
+                Logger.Log(ConsoleColor.Red, $"Setting up the join failed: {e}");
+                Problem = $"Something went wrong in your game: {e.Message}";
+            }
+
+            if (Problem != null)
+            {
+                JoinProgress.Fail(Problem);
+                return;
+            }
             PlayersManager.DeactivateAllSpectatingTargets();
 
             if (CFG.m_VoicePort != 0)

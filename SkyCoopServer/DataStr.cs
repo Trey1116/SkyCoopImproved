@@ -517,6 +517,14 @@ namespace SkyCoopServer
             public int m_VoiceChatID = -1;
             public bool m_CantLoadCougars = false; // No DLC, see CougarSync
             public string m_LastRegion = ""; // Last place outside, see CougarSync
+
+            // See JoinWatch
+            public DateTime m_ConnectedAt = DateTime.UtcNow;
+            public JoinStage m_JoinStage = JoinStage.Connected;
+            public DateTime m_JoinStageSince = DateTime.UtcNow;
+            public int m_NextJoinWarning = JoinWatch.c_FirstWarningSeconds;
+            public bool m_ReachedWorld = false;
+
             public PlayerVisualData m_VisualData = new PlayerVisualData();
 
             public Vector3 m_Position = new Vector3(0, 0, 0);

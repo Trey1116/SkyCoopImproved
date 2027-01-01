@@ -121,13 +121,25 @@ namespace SkyCoop
             { (int)Packet.Type.ServerCarcassRemoved, ClientHandle.ServerCarcassRemoved },
         };
 
+        // Never throws, see EventGuard.
         public static void ExecutePacketEvent(int PacketID, NetDataReader Reader)
         {
             PacketHandler Handle;
 
             if (s_packetHandlers.TryGetValue(PacketID, out Handle))
             {
-                Handle(Reader);
+                try
+                {
+                    Handle(Reader);
+                }
+                catch (Exception e)
+                {
+                    string Message = EventGuard.Describe(EventGuard.PacketName(PacketID), e);
+                    if (Message != null)
+                    {
+                        Logger.Log(ConsoleColor.Red, Message);
+                    }
+                }
             }
         }
 
@@ -142,6 +154,7 @@ namespace SkyCoop
         public float m_LastServerTime = 0;
 
         public bool m_IsReady = false;
+        public JoinProgress m_Join = new JoinProgress();
         public int GetMyId()
         {
             if (m_MyEndPoint == null)
@@ -167,6 +180,8 @@ namespace SkyCoop
                 m_Instance.Stop();
                 PlayersManager.DestoryPlayers();
             };
+            m_Listener.PeerConnectedEvent += peer => m_Join.OnConnected();
+
             m_Listener.NetworkLatencyUpdateEvent += (peer, ping) =>
             {
                 //Logger.Log(ConsoleColor.Cyan, "Ping to host: " + ping);
@@ -296,6 +311,18 @@ namespace SkyCoop
                 m_Instance.Stop();
             }
             GC.Collect();
+        }
+
+        // Leaves the server on our own, with a reason for the host's log.
+        public void DisconnectWithReason(string Reason)
+        {
+            NetDataWriter Writer = new NetDataWriter();
+            Writer.Put(Reason);
+            m_Instance.DisconnectAll(Writer.Data, 0, Writer.Length);
+
+            PlayersManager.DestoryPlayers();
+            Dispose();
+            ModMain.Client = new Client();
         }
 
         public string GetServerAddress()
