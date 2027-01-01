@@ -93,7 +93,7 @@ namespace SkyCoopClient
         public int m_LongActionCost = 100;
 
         [Name("Cougars")]
-        [Description("Cougars move into regions like in single player, on Stalker between day 20 and 23 of the world. Worlds from older builds start counting when they are first opened. Everybody needs the Tales from the Far Territory DLC. Only the host's choice counts.")]
+        [Description("Cougars move into regions like in single player, on Stalker between day 20 and 23 of the world. Worlds from older builds start counting when they are first opened. They need the Tales from the Far Territory DLC, and stay out of a region while a player without it is there. Only the host's choice counts.")]
         public bool m_Cougars = true;
 
         //[Name("Max players")]

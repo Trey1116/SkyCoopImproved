@@ -293,6 +293,7 @@ namespace SkyCoopServer
             if (Player != null)
             {
                 Player.m_Scene = Scene;
+                CougarSync.OnSceneChanged(Player);
                 Player.m_InteractionGUID = "";
                 SetPlayerCarSeatGUID(Player, "");
 

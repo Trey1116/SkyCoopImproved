@@ -516,6 +516,7 @@ namespace SkyCoopServer
             public int m_PlayerID = 0;
             public int m_VoiceChatID = -1;
             public bool m_CantLoadCougars = false; // No DLC, see CougarSync
+            public string m_LastRegion = ""; // Last place outside, see CougarSync
             public PlayerVisualData m_VisualData = new PlayerVisualData();
 
             public Vector3 m_Position = new Vector3(0, 0, 0);
@@ -4681,6 +4682,11 @@ namespace SkyCoopServer
                 float BestDistance = float.PositiveInfinity;
                 List<NetPeer> peers = new List<NetPeer>();
                 ServerInstance.m_Instance.GetConnectedPeers(peers);
+                if (IsCougarPrefab(m_Prefab))
+                {
+                    // Players whose game can't load a cougar must not get to run one, it would freeze for everybody else
+                    peers.RemoveAll(peer => ServerInstance.GetPlayerDataByNetPeer(peer)?.m_CantLoadCougars == true);
+                }
                 foreach (NetPeer peer in peers)
                 {
                     PlayerData Player = ServerInstance.GetPlayerDataByNetPeer(peer);

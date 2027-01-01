@@ -147,18 +147,30 @@ namespace SkyCoopServer
             {
                 return null;
             }
-            // Cougars belong to the Tales from the Far Territory DLC. A player without it can't see them.
-            if (m_ServerInstance.m_PlayersData != null && m_ServerInstance.m_PlayersData.m_Players.Any(Player => Player != null && Player.m_CantLoadCougars))
-            {
-                return null;
-            }
             return GetSettings(m_ServerInstance.m_Config.m_ExperienceMode);
+        }
+
+        // Cougars belong to the Tales from the Far Territory DLC. A player without it can't see them,
+        // so they stay out of the region that player is in, also while the player is inside a building there.
+        private bool IsBlocked(string Region)
+        {
+            return m_ServerInstance.m_PlayersData.m_Players.Any(Player => Player != null && Player.m_CantLoadCougars && Player.m_LastRegion == Region);
+        }
+
+        // Buildings and caves don't tell which region they are in, so remember the last place outside
+        public static void OnSceneChanged(DataStr.PlayerData Player)
+        {
+            string Name = Player.m_Scene == null ? "" : Player.m_Scene.Split('_')[0];
+            if (Name.EndsWith("Region") || Name.Contains("TransitionZone"))
+            {
+                Player.m_LastRegion = Name;
+            }
         }
 
         // 0 means no cougar
         public int GetThreatLevel(string Region)
         {
-            if (Region == null || GetActiveSettings() == null || !m_Data.Territories.TryGetValue(Region, out Territory Territory))
+            if (Region == null || GetActiveSettings() == null || IsBlocked(Region) || !m_Data.Territories.TryGetValue(Region, out Territory Territory))
             {
                 return 0;
             }
@@ -177,7 +189,10 @@ namespace SkyCoopServer
             {
                 foreach (string Region in s_Zones.Keys)
                 {
-                    UpdateTerritory(Region, Settings);
+                    if (!IsBlocked(Region))
+                    {
+                        UpdateTerritory(Region, Settings);
+                    }
                 }
             }
             foreach (DataStr.SceneData Scene in m_ServerInstance.m_ScenesData.m_LoadedScenes.Values)
@@ -330,7 +345,7 @@ namespace SkyCoopServer
             Player.m_CantLoadCougars = !CanLoad;
             if (!CanLoad)
             {
-                Logger.Log(ConsoleColor.Yellow, $"[CougarSync] {Player.m_PlayerName} doesn't have the DLC with the cougar, no cougars while they are here");
+                Logger.Log(ConsoleColor.Yellow, $"[CougarSync] {Player.m_PlayerName} doesn't have the DLC with the cougar, no cougars in the region they are in");
             }
         }
 
