@@ -25,6 +25,14 @@ namespace SkyCoop
             SendToHost(writer);
         }
 
+        public static void SendJoinStage(JoinStage Stage)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientJoinStage);
+            writer.Put((int)Stage);
+            SendToHost(writer);
+        }
+
         public static void SendPosition(Vector3 Position)
         {
             NetDataWriter writer = new NetDataWriter();

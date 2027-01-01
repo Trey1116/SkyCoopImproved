@@ -457,6 +457,8 @@ namespace SkyCoopServer
                 return;
             }
 
+            JoinWatch.OnReachedWorld(Data, SceneName);
+
             if (ServerInstance.m_Rules.m_CanUseTransitions)
             {
                 if (!ServerInstance.m_ScenesData.m_LoadedScenes.ContainsKey(SceneName))

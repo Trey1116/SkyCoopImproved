@@ -120,6 +120,7 @@ namespace SkyCoopServer
             { (int)Packet.Type.ClientSnowShelterRepaired, SnowShelterSync.HandleRepaired },
             { (int)Packet.Type.ClientSnowShelterRemoved, SnowShelterSync.HandleRemoved },
             { (int)Packet.Type.ClientCougarSupport, CougarSync.HandleSupport },
+            { (int)Packet.Type.ClientJoinStage, JoinWatch.OnStage },
             { (int)Packet.Type.ClientCougarProvoked, CougarSync.HandleProvoked },
             { (int)Packet.Type.ClientAnimalControlReply, ServerHandle.ClientAnimalControlReply },
             { (int)Packet.Type.ClientCheatSpawnAnimal, ServerHandle.ClientCheatSpawnAnimal },
@@ -318,6 +319,7 @@ namespace SkyCoopServer
                 m_Cougars.UpdateEverySecond();
                 m_ScenesData.UpdateEverySecond();
                 SnowShelterSync.UpdateEverySecond(this);
+                JoinWatch.UpdateEverySecond(this);
 
                 if (m_Rules.m_Weather)
                 {
@@ -748,6 +750,12 @@ namespace SkyCoopServer
                 }
 
                 Logger.Log(ConsoleColor.Green, $"[Server] We got connection: {peer} assigned them as {peer.Id}");
+
+                DataStr.PlayerData Player = m_PlayersData.GetPlayer(peer.Id);
+                if (Player != null)
+                {
+                    Player.m_ConnectedAt = Player.m_JoinStageSince = DateTime.UtcNow;
+                }
                 ServerSend.Welcome(peer, peer.Id);
             };
 
@@ -760,7 +768,19 @@ namespace SkyCoopServer
                     return; // They never became a player.
                 }
 
-                m_PlayersData.OnPlayerDisconnect(peer.Id);
+                if (message.AdditionalData != null && message.AdditionalData.TryGetString(out string Reason))
+                {
+                    Logger.Log(ConsoleColor.Red, $"[Join] {m_PlayersData.GetPlayer(peer.Id)?.m_PlayerName} left because: {Reason}");
+                }
+
+                try
+                {
+                    m_PlayersData.OnPlayerDisconnect(peer.Id);
+                }
+                catch (Exception e)
+                {
+                    EventGuard.Report("Player disconnect", e);
+                }
             };
 
             m_Listener.NetworkLatencyUpdateEvent += (peer, ping) =>
@@ -770,9 +790,16 @@ namespace SkyCoopServer
 
             m_Listener.NetworkReceiveEvent += (fromPeer, dataReader, channel, deliveryMethod) =>
             {
-                int PacketID = dataReader.GetInt();
-
-                ExecutePacketEvent(PacketID, fromPeer, dataReader);
+                int PacketID = -1;
+                try
+                {
+                    PacketID = dataReader.GetInt();
+                    ExecutePacketEvent(PacketID, fromPeer, dataReader);
+                }
+                catch (Exception e)
+                {
+                    EventGuard.Report($"{EventGuard.PacketName(PacketID)} from client {fromPeer.Id}", e);
+                }
 
                 dataReader.Recycle();
             };

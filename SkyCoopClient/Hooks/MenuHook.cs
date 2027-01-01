@@ -296,6 +296,16 @@ namespace SkyCoop
             Con.AddConfirmation(Panel_Confirmation.ConfirmationType.ErrorMessage, $"Server shutdown\nReason: {Reason}", Panel_Confirmation.ButtonLayout.Button_1, Panel_Confirmation.Background.Transperent, new Action(OnDisconnectConfirmed), null);
         }
 
+        public static void DoJoinFailed(string Reason)
+        {
+            Panel_Confirmation Con = InterfaceManager.GetPanel<Panel_Confirmation>();
+            if (Con == null)
+            {
+                return;
+            }
+            Con.AddConfirmation(Panel_Confirmation.ConfirmationType.ErrorMessage, $"Couldn't join\n{Reason}", Panel_Confirmation.ButtonLayout.Button_1, Panel_Confirmation.Background.Transperent, new Action(OnDisconnectConfirmed), null);
+        }
+
         public static void OnJoinConfirm()
         {
             string text = InterfaceManager.GetPanel<Panel_Confirmation>().m_CurrentGroup.m_InputField.GetText();
@@ -807,6 +817,15 @@ namespace SkyCoop
         [HarmonyLib.HarmonyPatch(typeof(Panel_SelectSurvivor), "OnSelectSurvivor")]
         public class Panel_SelectSurvivor_OnSelectSurvivor
         {
+            // The game decides in here if it shows the feats screen, and that depends on the mode.
+            public static void Prefix()
+            {
+                if (ModMain.Client != null && ModMain.Client.m_IsReady)
+                {
+                    GameManager.GetExperienceModeManagerComponent().SetGameModeConfig(s_LastMultiplayerGameMode);
+                }
+            }
+
             public static void Postfix(Panel_SelectSurvivor __instance, VoicePersona voicePersona)
             {
                 if (!ModMain.IsMultiplayer()) { return; }
@@ -815,11 +834,10 @@ namespace SkyCoop
                 {
                     SkyCoop.Logger.Log($"OnSelectSurvivor {voicePersona}");
 
-                    GameManager.GetExperienceModeManagerComponent().SetGameModeConfig(s_LastMultiplayerGameMode);
-
                     Panel_MainMenu Panel = InterfaceManager.GetPanel<Panel_MainMenu>();
 
-                    if(Panel && Panel.GetNumUnlockedFeats() == 0)
+                    // Same check as the game's. Modes without feat slots skip the feats screen even if the player has feats.
+                    if(Panel && !Panel.ShouldShowFeatSelection())
                     {
                         GameManager.m_Instance.LaunchSandbox();
                         GameManager.m_SceneTransitionData.m_GameRandomSeed = s_LastMultiplayerWorldSeed;
