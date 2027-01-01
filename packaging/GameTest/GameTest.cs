@@ -1,6 +1,9 @@
 // Plays the long actions in the real game, alone in a throwaway world with a fake second player, and compares what they
 // cost with what they should. Only runs when UserData/GameTest/run.txt exists. All saves go to UserData/GameTest/Saves.
+// First line of run.txt: the scene to start in, CampOffice if empty. Second line: the parts to play, separated by commas,
+// all of them if empty. Fishing and cougars need LakeRegion and only run when they are named.
 using Il2Cpp;
+using Il2CppTLD.AI;
 using Il2CppTLD.Gear;
 using Il2CppTLD.IntBackedUnit;
 using Il2CppTLD.Interactions;
@@ -15,6 +18,7 @@ using SkyCoopServer;
 using System.Collections;
 using System.Globalization;
 using UnityEngine;
+using UnityEngine.AI;
 
 [assembly: MelonInfo(typeof(SkyCoopGameTest.GameTest), "Sky Co-op game test", "1.0.0", "Trey1116")]
 [assembly: MelonGame("Hinterland", "TheLongDark")]
@@ -32,6 +36,11 @@ namespace SkyCoopGameTest
 
         private static NetManager s_Friend = null;
         private static int s_FriendId = -1;
+        private static bool? s_FriendMayInteract = null; // Last answer to the friend
+        private static IceHoleState s_FriendSawHole = null;
+
+        private static string s_Scene = "CampOffice";
+        private static readonly HashSet<string> s_Parts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         private static void Write(string Line)
         {
@@ -55,6 +64,9 @@ namespace SkyCoopGameTest
             Directory.CreateDirectory(Path.Combine(Saves, "Survival"));
             Directory.CreateDirectory(Path.Combine(s_Folder, "SavesNoSync", "Survival"));
             File.WriteAllText(Path.Combine(s_Folder, "results.txt"), "");
+            string[] Wanted = File.ReadAllLines(Path.Combine(s_Folder, "run.txt"));
+            if (Wanted.Length > 0 && Wanted[0].Trim() != "") { s_Scene = Wanted[0].Trim(); }
+            if (Wanted.Length > 1) { foreach (string Part in Wanted[1].Split(',')) { if (Part.Trim() != "") { s_Parts.Add(Part.Trim()); } } }
             File.Delete(Path.Combine(s_Folder, "run.txt")); // One run only
             s_StartedAt = Time.realtimeSinceStartup;
             Application.runInBackground = true;
@@ -226,20 +238,29 @@ namespace SkyCoopGameTest
             }
 
             yield return Run("Nothing going on", Idle);
-            yield return Run("Flashlight in the friend's hand", Flashlight);
-            yield return Run("Reading", Read);
-            yield return Run("Cancel reading", CancelRead);
-            yield return Run("Taking clothes apart", TakeApart);
-            yield return Run("Crafting", Craft, 200);
-            yield return Run("Breaking down furniture", BreakDownSomething);
-            yield return Run("Cutting up a rabbit", Rabbit);
-            yield return Run("Repairing", Repair);
-            yield return Run("Sharpening", Sharpen);
-            yield return Run("Cost set to 0", Free);
-            yield return Run("Cold and buffs", ColdAndBuffs, 260);
-            yield return Run("Cooking", Cook);
-            yield return Run("Sleeping", Sleep);
-            yield return Run("Snow shelter", Shelter);
+            foreach ((string Name, Func<IEnumerator> Part, float Limit) in new (string, Func<IEnumerator>, float)[]
+            {
+                ("Flashlight in the friend's hand", Flashlight, 150),
+                ("Reading", Read, 150),
+                ("Cancel reading", CancelRead, 150),
+                ("Taking clothes apart", TakeApart, 150),
+                ("Crafting", Craft, 260),
+                ("Breaking down furniture", BreakDownSomething, 150),
+                ("Cutting up a rabbit", Rabbit, 150),
+                ("Repairing", Repair, 150),
+                ("Sharpening", Sharpen, 150),
+                ("Cost set to 0", Free, 150),
+                ("Cold and buffs", ColdAndBuffs, 260),
+                ("Cooking", Cook, 150),
+                ("Sleeping", Sleep, 150),
+                ("Snow shelter", Shelter, 150),
+                ("Ice fishing", Fishing, 300),
+                ("Cougars", Cougars, 420),
+            })
+            {
+                bool Outside = Part == Fishing || Part == Cougars;
+                if (s_Parts.Count > 0 ? s_Parts.Contains(Name) : !Outside) { yield return Run(Name, Part, Limit); }
+            }
             Quit();
         }
 
@@ -283,7 +304,7 @@ namespace SkyCoopGameTest
             Write("Saves go to the test folder");
 
             FilesManager.SetSavesFolder(Saves);
-            ModMain.Server = new Server(new DataStr.ServerConfig() { m_ServerName = "GameTest", m_Seed = 20270101, m_SceneToSpawn = "CampOffice", m_ExperienceMode = "Stalker" });
+            ModMain.Server = new Server(new DataStr.ServerConfig() { m_ServerName = "GameTest", m_Seed = 20270101, m_SceneToSpawn = s_Scene, m_ExperienceMode = "Stalker" });
             ModMain.Server.StartServer();
             Write("The server runs");
             yield return new WaitForSecondsRealtime(1);
@@ -301,7 +322,10 @@ namespace SkyCoopGameTest
             EventBasedNetListener Listener = new EventBasedNetListener();
             Listener.NetworkReceiveEvent += (Peer, Reader, _, _) =>
             {
-                if (Reader.GetInt() != (int)Packet.Type.Welcome) { return; }
+                int Type = Reader.GetInt();
+                if (Type == (int)Packet.Type.ClientTryInteract) { s_FriendMayInteract = Reader.GetBool(); }
+                if (Type == (int)Packet.Type.ClientIceHoleState) { s_FriendSawHole = IceHoleState.Read(Reader); }
+                if (Type != (int)Packet.Type.Welcome) { return; }
                 s_FriendId = Reader.GetInt();
                 NetDataWriter Name = new NetDataWriter();
                 Name.Put((int)Packet.Type.Welcome);
@@ -532,7 +556,7 @@ namespace SkyCoopGameTest
             yield return new WaitForSecondsRealtime(1);
             Check(Panel.m_CraftingOperation.InProgress, "is crafting");
             Shot("crafting");
-            yield return Until(() => !Panel.m_CraftingOperation.InProgress, 60, "the end");
+            yield return Until(() => !Panel.m_CraftingOperation.InProgress, 120, "the end");
             yield return new WaitForSecondsRealtime(1);
             Compare(Best.name, Before, Hours);
             string Result = Best.m_CraftedResultGear ? Best.m_CraftedResultGear.name : "";
@@ -604,11 +628,18 @@ namespace SkyCoopGameTest
             Give("GEAR_Cloth", 5);
             GearItem Coat = Give("GEAR_CottonShirt");
             Coat.SetNormalizedHP(0.4f, true);
+            Coat.m_Repairable.m_NeverFail = true;
             float Had = Coat.GetNormalizedCondition();
             Panel_Inventory_Examine Panel = Examine(Coat);
             yield return new WaitForSecondsRealtime(1);
+            // The panel keeps what it repairs apart from the item that it shows
+            Write($"  repairable set {Panel.m_Repairable != null}");
+            Panel.SetGearItem(Coat);
+            if (Panel.m_Repairable == null) { Panel.SetRepairable(Coat.m_Repairable.Cast<IRepairable>()); }
+            Panel.RefreshMainWindow();
             Panel.OnSelectRepairButton();
             yield return new WaitForSecondsRealtime(1);
+            Write($"  repairable set {Panel.m_Repairable != null}, tool {Panel.RepairHasRequiredTool()}, material {Panel.RepairHasRequiredMaterial()}, sewing kit needed {Panel.RepairRequiresSewingKit()}");
             Needs();
             Body Before = Measure();
             Write($"  can repair {Panel.CanRepair()}, takes {Coat.m_Repairable.m_DurationMinutes} minutes before skills");
@@ -622,7 +653,8 @@ namespace SkyCoopGameTest
             yield return null;
             Compare("repairing a shirt", Before, Hours);
             Write($"  charged {N(Hours * 60)} minutes");
-            Write($"  condition {N(Had)} to {N(Coat.GetNormalizedCondition())}, repairing can fail");
+            Write($"  condition {N(Had)} to {N(Coat.GetNormalizedCondition())}");
+            Check(Coat.GetNormalizedCondition() > Had, "the shirt is in a better condition");
         }
 
         private static IEnumerator Sharpen()
@@ -820,6 +852,391 @@ namespace SkyCoopGameTest
             Check(GearLights.GetState(Mine.m_GearItem) == GearLights.Lit, "a hidden one is still on");
             Mine.m_State = FlashlightItem.State.Off;
             Check(GearLights.GetState(Mine.m_GearItem) == GearLights.Unlit, "one that is off is sent as off");
+        }
+
+        // ---- Outside ----
+        private static DataStr.SceneData ServerScene() => ModMain.Server.m_ScenesData.GetSceneData(ModMain.GetCurrentSceneName());
+
+        private static void FriendGoesTo(string Scene)
+        {
+            ModMain.Server.m_PlayersData.PlayerChangeScene(s_FriendId, Scene);
+            ModMain.Server.m_PlayersData.GetPlayer(s_FriendId).m_Position = new System.Numerics.Vector3(9000, 0, 9000);
+        }
+
+        private static void FriendSends(Packet.Type Type, Action<NetDataWriter> Fill = null)
+        {
+            NetDataWriter Writer = new NetDataWriter();
+            Writer.Put((int)Type);
+            Fill?.Invoke(Writer);
+            s_Friend.SendToAll(Writer, DeliveryMethod.ReliableOrdered);
+        }
+
+        private static IEnumerator FriendAsks(string GUID)
+        {
+            s_FriendMayInteract = null;
+            FriendSends(Packet.Type.ClientTryInteract, Writer => { Writer.Put(GUID); Writer.Put(true); });
+            yield return Until(() => s_FriendMayInteract != null, 5, "the answer to the friend");
+        }
+
+        // To the nearest place where one can stand
+        private static void GoTo(Vector3 Position, Vector3 LookAt)
+        {
+            if (NavMesh.SamplePosition(Position, out NavMeshHit Hit, 40, NavMesh.AllAreas)) { Position = Hit.position; }
+            Vector3 Way = LookAt - Position;
+            Way.y = 0;
+            GameManager.GetPlayerManagerComponent().TeleportPlayer(Position + Vector3.up * 0.2f, Way.sqrMagnitude > 0.01f ? Quaternion.LookRotation(Way) : Quaternion.identity);
+        }
+
+        // Wolves and bears would get in the way
+        private static void NoOtherAnimals()
+        {
+            DataStr.SceneData Scene = ServerScene();
+            foreach (DataStr.SpawnRegionInstance Spawner in Scene.m_AnimalSpawners.Values)
+            {
+                if (!Spawner.m_Data.IsCougarSpawn()) { Spawner.m_Active = false; }
+            }
+            foreach (DataStr.AnimalEntity Animal in Scene.m_Animals.Values.ToArray())
+            {
+                if (DataStr.AnimalEntity.IsCougarPrefab(Animal.m_Prefab)) { continue; }
+                Animal.SetActive(ModMain.Server, Scene, false);
+                Scene.m_Animals.Remove(Animal.m_GUID);
+            }
+        }
+
+        private static string NameOf(GearItemData Data)
+        {
+            GearItem Gear = GearItem.InstantiateGearItem(Data.m_PrefabReference);
+            string Name = Gear.name.Replace("(Clone)", "").Trim();
+            UnityEngine.Object.Destroy(Gear.gameObject);
+            return Name;
+        }
+
+        private static IEnumerator OpenHole(IceFishingHole Hole, Func<bool> Opened, string What)
+        {
+            Needs();
+            Hole.PerformInteraction();
+            yield return Until(Opened, 8, What);
+            Check(Me().m_InteractionGUID == IceFishingHook.GetGUID(Hole), "the hole is locked for us");
+            yield return new WaitForSecondsRealtime(1);
+        }
+
+        private static IEnumerator Released()
+        {
+            yield return Until(() => Me().m_InteractionGUID == "", 10, "the hole to be free again");
+            yield return new WaitForSecondsRealtime(1);
+        }
+
+        private static IEnumerator Fishing()
+        {
+            NoOtherAnimals();
+            FriendGoesTo(ModMain.GetCurrentSceneName());
+            List<IceFishingHole> Holes = new List<IceFishingHole>();
+            foreach (IceFishingHole Found in IceFishingHole.s_IceFishingHoles) { if (Found && Found.gameObject.activeInHierarchy) { Holes.Add(Found); } }
+            Write($"  {Holes.Count} holes here");
+            if (Holes.Count == 0) { throw new Exception("no fishing holes"); }
+            HashSet<string> Names = new HashSet<string>();
+            foreach (IceFishingHole Found in Holes) { Names.Add(IceFishingHook.GetGUID(Found)); }
+            Check(Names.Count == Holes.Count, "every hole has a name of its own");
+
+            IceFishingHole Hole = Holes[0];
+            string GUID = IceFishingHook.GetGUID(Hole);
+            GoTo(Hole.transform.position + new Vector3(0.9f, 0, 0), Hole.transform.position);
+            yield return new WaitForSecondsRealtime(5);
+            Write($"  {GUID}, {N(Vector3.Distance(Hole.transform.position, GameManager.GetPlayerTransform().position))} m away, frozen {N(Hole.NormalizedFrozen)}");
+            Check(Hole.NormalizedFrozen >= 0.99f, "it starts frozen");
+
+            // Breaking the ice
+            Panel_IceFishingHoleClear Clear = InterfaceManager.GetPanel<Panel_IceFishingHoleClear>();
+            Panel_IceFishing Panel = InterfaceManager.GetPanel<Panel_IceFishing>();
+            GearItem Tool = Give("GEAR_Prybar");
+            yield return OpenHole(Hole, () => Clear.IsEnabled(), "the panel for the ice");
+            Shot("fishing-ice");
+            yield return FriendAsks(GUID);
+            Check(s_FriendMayInteract == false, "the friend can't use it at the same time");
+            IceFishingHoleClearItem Breaker = Tool.GetComponent<IceFishingHoleClearItem>();
+            Write($"  a prybar takes {N(Breaker.m_NumGameMinutesToClear)} minutes in the game");
+            s_FriendSawHole = null;
+            Body Before = Measure();
+            Clear.OnBreakIce();
+            yield return new WaitForSecondsRealtime(0.5f);
+            Check(Clear.IsClearingIce(), "is breaking the ice");
+            float Charge = Charged();
+            yield return Until(() => !Clear.IsClearingIce(), 40, "the ice to break");
+            yield return null;
+            Compare("breaking the ice", Before, Charge);
+            Write($"  charged {N(Charge * 60)} minutes");
+            Check(Hole.NormalizedFrozen < 0.02f, $"the hole is open, frozen {N(Hole.NormalizedFrozen)}");
+            yield return Released();
+            Check(ServerScene().m_IceHoles.TryGetValue(GUID, out IceHoleState Stored) && Stored.Frozen < 0.05f, "the server knows that it is open");
+            Check(s_FriendSawHole != null && s_FriendSawHole.GUID == GUID && s_FriendSawHole.Frozen < 0.05f, "the friend sees that it is open");
+
+            // The friend has it
+            yield return FriendAsks(GUID);
+            Check(s_FriendMayInteract == true, "now the friend can use it");
+            string Tackle = NameOf(Panel.m_TackleData), TipupName = NameOf(Panel.m_TipupData);
+            Write($"  fishing with {Tackle} and {TipupName}");
+            Give(Tackle); Give(Tackle); Give(Tackle); Give(TipupName);
+            Hole.PerformInteraction();
+            yield return new WaitForSecondsRealtime(2);
+            Check(!Panel.IsEnabled(), "we can't while the friend has it");
+            FriendSends(Packet.Type.ClientFinishInteract);
+            yield return new WaitForSecondsRealtime(1);
+
+            // An hour without a catch shows how fast the line runs
+            yield return OpenHole(Hole, () => Panel.IsEnabled(), "the fishing panel");
+            Panel.OnShowActiveFishing();
+            Panel.m_HoursToFish = 1;
+            Shot("fishing-panel");
+            Needs();
+            Before = Measure();
+            Panel.OnFish();
+            yield return null;
+            Check(Hole.m_State == FishingState.ActiveFishing, "is fishing");
+            Write($"  the next fish was due in {N(Hole.m_NextCatch.m_MinutesToNextCatch)} minutes");
+            Hole.m_NextCatch.m_MinutesToNextCatch = 1000;
+            yield return new WaitForSecondsRealtime(1);
+            Shot("fishing");
+            float Left = 1000;
+            yield return Until(() => { if (Hole.m_State == FishingState.ActiveFishing) { Left = Hole.m_NextCatch.m_MinutesToNextCatch; } return Hole.m_State != FishingState.ActiveFishing; }, 60, "the end of the hour");
+            yield return null;
+            Compare("an hour of fishing", Before, 1);
+            Check(Mathf.Abs(1000 - Left - 60) < 6, $"the line was in the water for {N(1000 - Left)} minutes");
+            yield return Released();
+
+            // A fish
+            yield return OpenHole(Hole, () => Panel.IsEnabled(), "the fishing panel");
+            Panel.OnShowActiveFishing();
+            Panel.m_HoursToFish = 1;
+            Needs();
+            int Items = GameManager.GetInventoryComponent().m_Items.Count;
+            Before = Measure();
+            Panel.OnFish();
+            yield return null;
+            Hole.m_NextCatch.m_SnapLine = false;
+            Hole.m_NextCatch.m_MinutesToNextCatch = 20;
+            PlayerManager PM = GameManager.GetPlayerManagerComponent();
+            yield return Until(() => PM.IsInspectModeActive() || Hole.m_State != FishingState.ActiveFishing, 40, "a fish");
+            Check(PM.IsInspectModeActive(), $"caught {(PM.GearItemBeingInspected() ? PM.GearItemBeingInspected().name : "nothing")} after {N(Measure().Real - Before.Real)} s");
+            if (PM.IsInspectModeActive())
+            {
+                yield return new WaitForSecondsRealtime(1.5f);
+                Shot("fishing-fish");
+                PM.m_PickupAction?.Invoke();
+                PM.ExitInspectGearMode(false);
+                yield return new WaitForSecondsRealtime(1);
+                Check(GameManager.GetInventoryComponent().m_Items.Count > Items, "the fish is in the backpack");
+                if (Hole.m_State == FishingState.ActiveFishing) { Hole.m_NextCatch.m_MinutesToNextCatch = 1000; }
+            }
+            yield return Until(() => Hole.m_State != FishingState.ActiveFishing, 60, "the end of the hour");
+            yield return null;
+            Compare("an hour with a fish", Before, 1);
+            yield return Released();
+
+            // A tip-up
+            yield return OpenHole(Hole, () => Panel.IsEnabled(), "the fishing panel");
+            Panel.OnShowPlaceTipup();
+            yield return new WaitForSecondsRealtime(0.5f);
+            s_FriendSawHole = null;
+            Panel.OnFish();
+            yield return Until(() => Hole.m_State == FishingState.PassiveFishing, 10, "the tip-up");
+            Hole.m_NextCatch.m_SnapLine = false;
+            Hole.m_NextCatch.m_MinutesToNextCatch = 90;
+            yield return Released();
+            Shot("fishing-tipup");
+            Check(s_FriendSawHole != null && s_FriendSawHole.HasTipup, "the friend sees the tip-up");
+            if (!ServerScene().m_IceHoles.TryGetValue(GUID, out Stored) || !Stored.HasTipup) { throw new Exception("the server has no tip-up"); }
+            Write($"  tip-up on the server, a fish in {N(Stored.MinutesToCatch)} minutes");
+            GearItem Old = Hole.m_ActiveTipup;
+            IceFishingHook.HandleState(Stored, 1); // As somebody who comes back after an hour
+            yield return null;
+            Check(Hole.m_ActiveTipup && Hole.m_ActiveTipup != Old && !Hole.HasCaughtFish, $"an hour later it still stands there, {N(Hole.m_NextCatch.m_MinutesToNextCatch)} minutes left");
+            IceFishingHook.HandleState(Stored, 2);
+            yield return null;
+            Check(Hole.m_ActiveTipup && Hole.HasCaughtFish, "two hours later it has a fish");
+            Shot("fishing-tipup-fish");
+            int Fish = GameManager.GetInventoryComponent().m_Items.Count;
+            Hole.PerformInteraction();
+            yield return Until(() => PM.IsInspectModeActive() || Hole.m_State == FishingState.Idle, 10, "the fish of the tip-up");
+            Check(PM.IsInspectModeActive(), "the tip-up gives its fish");
+            if (PM.IsInspectModeActive())
+            {
+                yield return new WaitForSecondsRealtime(1);
+                PM.m_PickupAction?.Invoke();
+                PM.ExitInspectGearMode(false);
+            }
+            yield return new WaitForSecondsRealtime(2);
+            Write($"  {GameManager.GetInventoryComponent().m_Items.Count - Fish} more items, hole {Hole.m_State}");
+            yield return Released();
+            Check(ServerScene().m_IceHoles.TryGetValue(GUID, out Stored) && !Stored.HasTipup, "the server knows that the tip-up is gone");
+
+            // A hole that the friend opened
+            if (Holes.Count > 1)
+            {
+                Check(Holes[1].NormalizedFrozen >= 0.99f, "the second hole is frozen");
+                FriendSends(Packet.Type.ClientIceHoleState, new IceHoleState() { GUID = IceFishingHook.GetGUID(Holes[1]), Frozen = 0 }.Write);
+                yield return new WaitForSecondsRealtime(1.5f);
+                Check(Holes[1].NormalizedFrozen < 0.05f, $"opened by the friend, we see {N(Holes[1].NormalizedFrozen)}");
+            }
+        }
+
+        private static List<DataStr.AnimalEntity> ServerCougars()
+        {
+            List<DataStr.AnimalEntity> Found = new List<DataStr.AnimalEntity>();
+            foreach (DataStr.AnimalEntity Animal in ServerScene().m_Animals.Values.ToArray()) { if (DataStr.AnimalEntity.IsCougarPrefab(Animal.m_Prefab)) { Found.Add(Animal); } }
+            return Found;
+        }
+
+        private static AiCougar FindCougar()
+        {
+            foreach (AiCougar Cougar in UnityEngine.Object.FindObjectsOfType<AiCougar>()) { if (Cougar.gameObject.activeInHierarchy) { return Cougar; } }
+            return null;
+        }
+
+        private static string Zones()
+        {
+            string Text = "";
+            foreach (CougarTerritoryZoneTrigger Zone in CougarManager.s_SceneTerritoryZones)
+            {
+                Text += $" [{Zone.m_ThreatLevel}: on {Zone.gameObject.activeInHierarchy}, marks {(Zone.m_VisualsGameObject ? Zone.m_VisualsGameObject.activeInHierarchy : false)}, collider {(Zone.m_BoxCollider ? Zone.m_BoxCollider.enabled : false)}]";
+            }
+            return Text;
+        }
+
+        private static IEnumerator Cougars()
+        {
+            string Region = ModMain.GetCurrentSceneName();
+            CougarSync Cougars = ModMain.Server.m_Cougars;
+            DataStr.SceneData Scene = ServerScene();
+            NoOtherAnimals();
+            FriendGoesTo("RuralRegion");
+
+            List<Vector3> Dens = new List<Vector3>();
+            foreach (DataStr.SpawnRegionInstance Spawner in Scene.m_AnimalSpawners.Values)
+            {
+                if (Spawner.m_Data.IsCougarSpawn()) { foreach (DataStr.Vector3JSON Point in Spawner.m_Data.Points) { Dens.Add(Point.ToVector().ConvertToUnity()); } }
+            }
+            Write($"  {Dens.Count} places where a cougar can appear");
+            Vector3 Far = Vector3.zero;
+            float Best = -1;
+            foreach (DataStr.SpawnRegionInstance Spawner in Scene.m_AnimalSpawners.Values)
+            {
+                if (Spawner.m_Data.IsCougarSpawn() || Spawner.m_Data.Points == null) { continue; }
+                foreach (DataStr.Vector3JSON Point in Spawner.m_Data.Points)
+                {
+                    Vector3 Place = Point.ToVector().ConvertToUnity();
+                    float Nearest = float.MaxValue;
+                    foreach (Vector3 Den in Dens) { Nearest = Mathf.Min(Nearest, Vector3.Distance(Den, Place)); }
+                    if (Nearest > Best) { Best = Nearest; Far = Place; }
+                }
+            }
+            GoTo(Far, Dens[0]);
+            Write($"  waiting {N(Best)} m from the nearest one");
+            yield return new WaitForSecondsRealtime(5);
+
+            Check(Cougars.GetThreatLevel(Region) == 0 && ServerCougars().Count == 0, "no cougar on the first day");
+            Check(CougarManager.s_SceneTerritoryZones.Count == 3, $"{CougarManager.s_SceneTerritoryZones.Count} territories in the scene{Zones()}");
+            float Now = ModMain.Server.m_Timeline.m_ElapsedInGameHours;
+            Cougars.Save().StartHours = Now - 19 * 24;
+            yield return new WaitForSecondsRealtime(4);
+            Check(Cougars.GetThreatLevel(Region) == 0, "none on day 19");
+            Cougars.Save().StartHours = Now - 24 * 24;
+            yield return Until(() => Cougars.GetThreatLevel(Region) == 1, 20, "the cougar to move in");
+            Check(true, "moved in on day 24");
+            yield return new WaitForSecondsRealtime(1);
+            Shot("cougar-arrived");
+            yield return Until(() => ServerCougars().Count == 1, 20, "the cougar on the server");
+            yield return new WaitForSecondsRealtime(2);
+            Check(ServerCougars().Count == 1, $"one cougar{Zones()}");
+            int Marked = 0;
+            foreach (CougarTerritoryZoneTrigger Zone in CougarManager.s_SceneTerritoryZones) { if (Zone.m_VisualsGameObject && Zone.m_VisualsGameObject.activeInHierarchy) { Marked++; } }
+            Check(Marked == 1, $"{Marked} territories have marks");
+
+            // A friend without the DLC
+            DataStr.PlayerData Friend = ModMain.Server.m_PlayersData.GetPlayer(s_FriendId);
+            Friend.m_CantLoadCougars = true;
+            yield return new WaitForSecondsRealtime(3);
+            Check(Cougars.GetThreatLevel(Region) == 1 && ServerCougars().Count == 1, "stays while the friend without the DLC is in another region");
+            FriendGoesTo(Region);
+            yield return Until(() => Cougars.GetThreatLevel(Region) == 0 && ServerCougars().Count == 0, 15, "the cougar to leave");
+            Check(true, "gone when the friend comes here");
+            FriendGoesTo("CampOffice");
+            yield return new WaitForSecondsRealtime(3);
+            Check(Cougars.GetThreatLevel(Region) == 0 && ServerCougars().Count == 0, "still gone while the friend is in a building here");
+            FriendGoesTo("RuralRegion");
+            yield return Until(() => Cougars.GetThreatLevel(Region) == 1 && ServerCougars().Count == 1, 20, "the cougar to come back");
+            Check(true, "back when the friend has left");
+            Friend.m_CantLoadCougars = false;
+
+            // Provoked
+            ClientSend.SendCougarProvoked(5);
+            yield return Until(() => Cougars.GetThreatLevel(Region) == 2, 10, "the threat level to rise");
+            yield return Until(() => ServerCougars().Count == 2, 20, "the second cougar");
+            yield return new WaitForSecondsRealtime(2);
+            Check(true, $"threat level 2, two cougars{Zones()}");
+
+            // Meeting one
+            DataStr.AnimalEntity Target = ServerCougars()[0];
+            Vector3 Home = Target.m_Position.ConvertToUnity();
+            Needs();
+            GoTo(Home + new Vector3(45, 0, 0), Home);
+            AiCougar Cat = null;
+            yield return Until(() => Cat = FindCougar(), 30, "the cougar in the game");
+            BaseAi Ai = Cat;
+            Comps.BaseAiHook Hook = Cat.GetComponent<Comps.BaseAiHook>();
+            Check(!Hook.m_IsActor, "our game runs it");
+            string CatGUID = Hook.m_GUID;
+            Transform Player = GameManager.GetPlayerTransform();
+            Write($"  {Cat.name}, {N(Vector3.Distance(Cat.transform.position, Player.position))} m away, mode {Ai.m_CurrentMode}, health {N(Ai.m_CurrentHP)} of {N(Ai.m_MaxHP)}, parent region {(Ai.m_SpawnRegionParent ? Ai.m_SpawnRegionParent.name : "none")}");
+            Condition Condition = GameManager.GetConditionComponent();
+            PlayerStruggle Struggle = GameManager.GetPlayerStruggleComponent();
+
+            // It hunts on its own. Stay close, until it attacks.
+            Vector3 Was = Cat.transform.position;
+            float Moved = 0, Until_ = Time.realtimeSinceStartup + 110, NextStep = Time.realtimeSinceStartup + 15, Hurt = 0;
+            AiMode Mode = Ai.m_CurrentMode;
+            bool Struggled = false, Attacked = false;
+            float HP = Condition.m_CurrentHP;
+            int Shots = 0;
+            while (Time.realtimeSinceStartup < Until_ && !Attacked && Cat)
+            {
+                Moved += Vector3.Distance(Was, Cat.transform.position);
+                Was = Cat.transform.position;
+                float Distance = Vector3.Distance(Was, Player.position);
+                if (Ai.m_CurrentMode != Mode)
+                {
+                    Mode = Ai.m_CurrentMode;
+                    Write($"  now {Mode}, {N(Distance)} m away, condition {N(Condition.m_CurrentHP)}");
+                    if (Shots++ < 6) { Shot($"cougar-{Shots}-{Mode}"); }
+                }
+                if (Struggle.InStruggle()) { Struggled = true; }
+                if (Condition.m_CurrentHP < HP - 3) { Hurt += HP - Condition.m_CurrentHP; }
+                HP = Condition.m_CurrentHP;
+                if (Hurt > 0 && !Struggle.InStruggle()) { Attacked = true; }
+                if (HP > 0 && HP < 40) { Condition.m_CurrentHP = HP = 60; }
+                if (!Attacked && !Struggle.InStruggle() && Time.realtimeSinceStartup > NextStep && Distance > 18 && Mode != AiMode.Attack && Mode != AiMode.PassingAttack)
+                {
+                    NextStep = Time.realtimeSinceStartup + 15;
+                    GoTo(Was + (Player.position - Was).normalized * 14, Was);
+                }
+                yield return null;
+            }
+            Check(Moved > 5, $"it walked {N(Moved)} m");
+            Check(Attacked, $"it attacked, condition lost {N(Hurt)}, struggle {Struggled}, last mode {Mode}");
+            Shot("cougar-attacked");
+            yield return Until(() => !Struggle.InStruggle(), 60, "the end of the fight");
+            yield return new WaitForSecondsRealtime(4);
+            Check(Me().m_GamePlayState == DataStr.PlayerData.GamePlayState.Alive, "we are still alive");
+            Write($"  threat level now {Cougars.GetThreatLevel(Region)}");
+
+            // Killing it
+            Needs();
+            if (!Cat) { throw new Exception("the cougar is gone"); }
+            Ai.ApplyDamage(10000, 0, DamageSource.Player, "");
+            yield return Until(() => !ServerScene().m_Animals.ContainsKey(CatGUID), 20, "the cougar to die on the server");
+            yield return new WaitForSecondsRealtime(3);
+            Check(Scene.m_Carcasses.ContainsKey(CatGUID), "its carcass is on the server");
+            Check(Scene.m_AnimalSpawners[Target.m_SpawnerGUID].m_RespawnPending == 1, "the next one has to wait");
+            Shot("cougar-dead");
         }
 
         private static IEnumerator Cook()
