@@ -725,6 +725,24 @@ namespace SkyCoop
 
             SendToHost(writer);
         }
+        public static void SendCougarSupport(bool CanLoad)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientCougarSupport);
+
+            writer.Put(CanLoad);
+
+            SendToHost(writer);
+        }
+        public static void SendCougarProvoked(float CooldownMinutes)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientCougarProvoked);
+
+            writer.Put(CooldownMinutes);
+
+            SendToHost(writer);
+        }
         public static void SendTookWaterFromWaterSource(string GUID, float TookWater)
         {
             NetDataWriter writer = new NetDataWriter();

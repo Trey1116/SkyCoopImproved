@@ -38,6 +38,7 @@ namespace SkyCoopServer
             public string m_SceneToSpawn = "";
             public string m_GameMode = "Sandbox";
             public bool m_CheatsAllowed = true;
+            public bool m_Cougars = true; // Only the server uses it
         }
 
         public class ServerConfigJSON
@@ -49,6 +50,7 @@ namespace SkyCoopServer
             public int VoicePort { get; set; }
             public string ExperienceMode { get; set; }
             public bool Cheats { get; set; }
+            public bool Cougars { get; set; } = true;
 
             public ServerConfig Load()
             {
@@ -110,6 +112,7 @@ namespace SkyCoopServer
                 }
 
                 CFG.m_CheatsAllowed = Cheats;
+                CFG.m_Cougars = Cougars;
 
                 return CFG;
             }
@@ -417,11 +420,10 @@ namespace SkyCoopServer
                             }
                         }
                     }
-                    // The game's CougarManager decides when and where a cougar arrives, and that isn't synced.
-                    // Handled as ordinary spawns, cougars would be there from day one, so leave them out.
+                    // Handled as ordinary spawns, cougars would be there from day one. CougarSync opens the ones it knows.
                     foreach (SceneAnimalSpawns Data in Inst.m_AnimalSpawns.Values)
                     {
-                        Data.RemoveCougarSpawns();
+                        Data.RemoveUnknownCougarSpawns();
                     }
 
                     // Оптимизация для будущиего поиска для респавнов предметов
@@ -513,6 +515,7 @@ namespace SkyCoopServer
             public string m_PlayerName = "Player";
             public int m_PlayerID = 0;
             public int m_VoiceChatID = -1;
+            public bool m_CantLoadCougars = false; // No DLC, see CougarSync
             public PlayerVisualData m_VisualData = new PlayerVisualData();
 
             public Vector3 m_Position = new Vector3(0, 0, 0);
@@ -1404,13 +1407,18 @@ namespace SkyCoopServer
                     foreach (AnimalEntity.SaveData saveData in data.Animals)
                     {
                         AnimalEntity Animal = new AnimalEntity(saveData);
-                        // Saves made before cougar spawns were left out can still hold cougars
-                        if (AnimalEntity.IsCougarPrefab(Animal.m_Prefab) && !Animal.m_Summoned)
+                        // Old saves can hold cougars that have been there from day one
+                        if (AnimalEntity.IsCougarPrefab(Animal.m_Prefab) && !Animal.m_Summoned && !ServerInstance.m_Cougars.IsZoneOpen(Animal.m_SpawnerGUID))
                         {
                             continue;
                         }
                         m_Animals.Add(Animal.m_GUID, Animal);
                     }
+                }
+                // Count them again, as some may have been left out
+                foreach (SpawnRegionInstance Spawner in m_AnimalSpawners.Values.Where(Spawner => Spawner.m_Data.IsCougarSpawn()))
+                {
+                    Spawner.m_Spawned = Spawner.m_RespawnPending + m_Animals.Values.Count(Animal => !Animal.m_Summoned && Animal.m_SpawnerGUID == Spawner.m_Data.GUID);
                 }
                 if (data.Carcasses != null)
                 {
@@ -1650,7 +1658,11 @@ namespace SkyCoopServer
 
                 foreach (SpawnRegionInstance Inst in m_AnimalSpawners.Values)
                 {
-                    if(Inst.m_RandomBase == null)
+                    if (Inst.m_Data.IsCougarSpawn())
+                    {
+                        Inst.m_Active = ServerInstance.m_Cougars.IsZoneOpen(Inst.m_Data.GUID);
+                    }
+                    else if(Inst.m_RandomBase == null)
                     {
                         Inst.m_Active = RNG.Range(0, 100) < Inst.m_Data.ChanceActive;
                     }
@@ -4081,9 +4093,9 @@ namespace SkyCoopServer
                 }
             }
 
-            public void RemoveCougarSpawns()
+            public void RemoveUnknownCougarSpawns()
             {
-                Spawns.RemoveAll(Spawn => Spawn.IsCougarSpawn());
+                Spawns.RemoveAll(Spawn => Spawn.IsCougarSpawn() && !CougarSync.IsKnownZone(Spawn.GUID));
                 foreach (RandomAnimalSpawnObjectData Base in RandomSpawnObjects)
                 {
                     Base.SpawnRegions.RemoveAll(Element => Element.Spawn.IsCougarSpawn());
@@ -4418,6 +4430,11 @@ namespace SkyCoopServer
 
             public float GetRespawnTime(string DifficultyName)
             {
+                if (IsCougarSpawn())
+                {
+                    CougarSync.Settings Cougar = CougarSync.GetSettings(DifficultyName);
+                    return Cougar != null ? Cougar.RespawnCooldownDays * 24 : 0;
+                }
                 SpawnRegionDifficultySetting Setting = GetDifficulty(DifficultyName);
                 if(Setting != null)
                 {

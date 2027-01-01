@@ -111,6 +111,7 @@ namespace SkyCoop
             { (int)Packet.Type.ClientIceHoleState, ClientHandle.ClientIceHoleState },
             { (int)Packet.Type.ClientSnowShelterState, ClientHandle.ClientSnowShelterState },
             { (int)Packet.Type.ClientSnowShelterRemoved, ClientHandle.ClientSnowShelterRemoved },
+            { (int)Packet.Type.ServerCougarThreat, CougarHook.HandleThreat },
             { (int)Packet.Type.ServerAnimalControlRequest, ClientHandle.ServerAnimalControlRequest },
             { (int)Packet.Type.ClientAnimalControlReply, ClientHandle.ClientAnimalControlReply },
             { (int)Packet.Type.ServerAnimalRemoved, ClientHandle.ServerAnimalRemoved },

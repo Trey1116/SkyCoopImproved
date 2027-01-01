@@ -31,6 +31,7 @@ namespace SkyCoopServer
         public ScenesDataManager m_ScenesData;
         public Timeline m_Timeline;
         public WeatherManager m_Weather;
+        public CougarSync m_Cougars;
 
         public delegate void LogEvent(Logger.LogData Data);
         public static event LogEvent? OnLogEvent;
@@ -118,6 +119,8 @@ namespace SkyCoopServer
             { (int)Packet.Type.ClientSnowShelterState, SnowShelterSync.HandleBuilt },
             { (int)Packet.Type.ClientSnowShelterRepaired, SnowShelterSync.HandleRepaired },
             { (int)Packet.Type.ClientSnowShelterRemoved, SnowShelterSync.HandleRemoved },
+            { (int)Packet.Type.ClientCougarSupport, CougarSync.HandleSupport },
+            { (int)Packet.Type.ClientCougarProvoked, CougarSync.HandleProvoked },
             { (int)Packet.Type.ClientAnimalControlReply, ServerHandle.ClientAnimalControlReply },
             { (int)Packet.Type.ClientCheatSpawnAnimal, ServerHandle.ClientCheatSpawnAnimal },
             { (int)Packet.Type.ClientAnimalDamage, ServerHandle.ClientAnimalDamage },
@@ -159,6 +162,7 @@ namespace SkyCoopServer
             {
                 m_Timeline = new Timeline(this, saveData.Timeline);
                 m_Weather = new WeatherManager(this, saveData.Weather);
+                m_Cougars = new CougarSync(this, saveData.Cougars);
                 m_Config.m_ExperienceMode = saveData.ExperienceMode;
 
                 if(!string.IsNullOrEmpty(saveData.GameMode))
@@ -174,6 +178,7 @@ namespace SkyCoopServer
             {
                 m_Timeline = new Timeline(this);
                 m_Weather = new WeatherManager(this);
+                m_Cougars = new CougarSync(this);
             }
 
             // Data Sync Instances
@@ -192,6 +197,7 @@ namespace SkyCoopServer
             public WeatherManager.SaveData Weather { get; set; }
             public string ExperienceMode { get; set; }
             public string GameMode { get; set; }
+            public CougarSync.SaveData Cougars { get; set; }
         }
 
         public SaveData Save()
@@ -208,6 +214,7 @@ namespace SkyCoopServer
             data.ExperienceMode = m_Config.m_ExperienceMode;
             data.ServerName = m_Config.m_ServerName;
             data.GameMode = m_Config.m_GameMode;
+            data.Cougars = m_Cougars.Save();
 
             return data;
         }
@@ -308,6 +315,7 @@ namespace SkyCoopServer
                 s_NextSecondCall = DateTime.UtcNow.AddSeconds(1);
                 EverySecond();
                 m_Timeline.UpdateEverySecond();
+                m_Cougars.UpdateEverySecond();
                 m_ScenesData.UpdateEverySecond();
                 SnowShelterSync.UpdateEverySecond(this);
 

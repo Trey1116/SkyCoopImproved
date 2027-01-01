@@ -121,6 +121,9 @@ namespace SkyCoopServer
             ClientSnowShelterState,
             ClientSnowShelterRemoved,
             ClientSnowShelterRepaired,
+            ServerCougarThreat,
+            ClientCougarSupport,
+            ClientCougarProvoked,
         }
 
         public enum SquadResponce

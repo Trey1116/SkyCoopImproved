@@ -1056,6 +1056,10 @@ namespace SkyCoopServer
 
                         SpawnRegionDifficultySetting Difficulty = Spawner.m_Data.GetDifficulty(m_ServerInstance.m_Config.m_ExperienceMode);
                         int TargetPopulation = IsNight ? Difficulty.MaxNight : Difficulty.MaxDay;
+                        if (Spawner.m_Data.IsCougarSpawn()) // Its rows aren't wildlife levels, an open zone always has one cougar
+                        {
+                            TargetPopulation = 1;
+                        }
                         if (Spawner.m_Spawned < TargetPopulation)
                         {
                             int NumToSpawn = TargetPopulation - Spawner.m_Spawned;
