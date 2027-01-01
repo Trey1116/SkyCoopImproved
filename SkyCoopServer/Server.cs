@@ -115,6 +115,9 @@ namespace SkyCoopServer
             { (int)Packet.Type.ClientWaterSourceTakeWater, ServerHandle.ClientWaterSourceTakeWater },
             { (int)Packet.Type.ClientIceHoleState, IceFishingSync.HandleState },
             { (int)Packet.Type.ClientCookingSkip, CookingSkipSync.HandleSkip },
+            { (int)Packet.Type.ClientSnowShelterState, SnowShelterSync.HandleBuilt },
+            { (int)Packet.Type.ClientSnowShelterRepaired, SnowShelterSync.HandleRepaired },
+            { (int)Packet.Type.ClientSnowShelterRemoved, SnowShelterSync.HandleRemoved },
             { (int)Packet.Type.ClientAnimalControlReply, ServerHandle.ClientAnimalControlReply },
             { (int)Packet.Type.ClientCheatSpawnAnimal, ServerHandle.ClientCheatSpawnAnimal },
             { (int)Packet.Type.ClientAnimalDamage, ServerHandle.ClientAnimalDamage },
@@ -306,6 +309,7 @@ namespace SkyCoopServer
                 EverySecond();
                 m_Timeline.UpdateEverySecond();
                 m_ScenesData.UpdateEverySecond();
+                SnowShelterSync.UpdateEverySecond(this);
 
                 if (m_Rules.m_Weather)
                 {

@@ -23,6 +23,7 @@ namespace SkyCoopClient
         {
             s_LoadingFlag = true;
             SkyCoop.Logger.Log(ConsoleColor.DarkMagenta, "Start loading scenes...");
+            SnowShelterHook.OnSceneUnload();
             if (ModMain.IsMultiplayer())
             {
                 CarcassesManager.OnSceneUnload();
@@ -705,6 +706,7 @@ namespace SkyCoopClient
                     __instance.m_NavigationRadialOrder = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStringArray(Navigation.ToArray());
 
                     string BedRoll = ModMain.Client != null && ModMain.Client.m_IsReady && ModMain.Client.m_Rules.m_CanUseBeds ? "GEAR_BedRoll" : "";
+                    string SnowShelter = ModMain.Client != null && ModMain.Client.m_IsReady && ModMain.Client.m_Rules.m_CanUseBeds ? "SnowShelter" : "";
                     string Campfire = ModMain.Client != null && ModMain.Client.m_IsReady && ModMain.Client.m_Rules.m_CanStartFire ? "Fire" : "";
                     string CookingPot = ModMain.Client != null && ModMain.Client.m_IsReady && ModMain.Client.m_Rules.m_CanStartFire ? "GEAR_CookingPot" : "";
                     string RecycleCan = ModMain.Client != null && ModMain.Client.m_IsReady && ModMain.Client.m_Rules.m_CanStartFire ? "GEAR_RecycledCan" : "";
@@ -712,7 +714,7 @@ namespace SkyCoopClient
                     List<string> PlaceItems = new List<string>() 
                     {
                         BedRoll,
-                        "", // SnowShelter
+                        SnowShelter,
                         Campfire,
                         CookingPot,
                         "PassTime",

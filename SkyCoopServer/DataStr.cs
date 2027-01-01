@@ -1168,6 +1168,7 @@ namespace SkyCoopServer
             public Dictionary<string, HarvestableData> m_Harvestables = new Dictionary<string, HarvestableData>();
             public Dictionary<string, WaterSourceData> m_WaterSources = new Dictionary<string, WaterSourceData>();
             public Dictionary<string, IceHoleState> m_IceHoles = new Dictionary<string, IceHoleState>();
+            public Dictionary<string, SnowShelterState> m_SnowShelters = new Dictionary<string, SnowShelterState>();
             public Dictionary<string, RadialSpawnSaveData> m_RadialSpawnsData = new Dictionary<string, RadialSpawnSaveData>();
 
             public Dictionary<string, PropData> m_Props = new Dictionary<string, PropData>();
@@ -1201,6 +1202,7 @@ namespace SkyCoopServer
                 public List<HarvestableData.SaveData> Harvestables { get; set; }
                 public List<WaterSourceData.SaveData> WaterSources { get; set; }
                 public List<IceHoleState> IceHoles { get; set; }
+                public List<SnowShelterState> SnowShelters { get; set; }
                 public List<RadialSpawnSaveData> RadialSpawnsData { get; set; }
                 public List<SpawnRegionInstance.SaveData> SpawnRegions { get; set; }
                 public List<AnimalEntity.SaveData> Animals { get; set; }
@@ -1257,6 +1259,7 @@ namespace SkyCoopServer
                     data.WaterSources.Add(source.Save());
                 }
                 data.IceHoles = m_IceHoles.Values.ToList();
+                data.SnowShelters = m_SnowShelters.Values.ToList();
                 data.RadialSpawnsData = new List<RadialSpawnSaveData>();
                 foreach (RadialSpawnSaveData spawner in m_RadialSpawnsData.Values.ToList())
                 {
@@ -1367,6 +1370,14 @@ namespace SkyCoopServer
                     foreach (IceHoleState Hole in data.IceHoles)
                     {
                         m_IceHoles[Hole.GUID] = Hole;
+                    }
+                }
+                if (data.SnowShelters != null)
+                {
+                    foreach (SnowShelterState Shelter in data.SnowShelters)
+                    {
+                        Shelter.Sanitize();
+                        m_SnowShelters[Shelter.GUID] = Shelter;
                     }
                 }
                 if (data.RadialSpawnsData != null)

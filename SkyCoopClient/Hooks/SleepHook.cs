@@ -251,7 +251,7 @@ namespace SkyCoopClient
 
                 if (__instance.m_Bed)
                 {
-                    if (!GameManager.GetPlayerInVehicle().m_InVehicle)
+                    if (!GameManager.GetPlayerInVehicle().m_InVehicle && !SnowShelterHook.IsInside())
                     {
                         string GUID = "";
                         ObjectGuid ObjGUID = __instance.m_Bed.gameObject.GetComponent<ObjectGuid>();
@@ -295,7 +295,7 @@ namespace SkyCoopClient
 
                 if (__instance.m_Bed)
                 {
-                    if (!GameManager.GetPlayerInVehicle().m_InVehicle)
+                    if (!GameManager.GetPlayerInVehicle().m_InVehicle && !SnowShelterHook.IsInside())
                     {
                         string GUID = "";
 
@@ -731,7 +731,7 @@ namespace SkyCoopClient
 
             if (GameManager.m_Rest)
             {
-                if(GameManager.m_PlayerInVehicle && !GameManager.m_PlayerInVehicle.m_InVehicle)
+                if(GameManager.m_PlayerInVehicle && !GameManager.m_PlayerInVehicle.m_InVehicle && !SnowShelterHook.IsInside())
                 {
                     Bed Bed = GameManager.GetRestComponent().m_Bed;
 

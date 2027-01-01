@@ -118,6 +118,9 @@ namespace SkyCoopServer
             ServerCarcassRemoved,
             ClientIceHoleState,
             ClientCookingSkip,
+            ClientSnowShelterState,
+            ClientSnowShelterRemoved,
+            ClientSnowShelterRepaired,
         }
 
         public enum SquadResponce

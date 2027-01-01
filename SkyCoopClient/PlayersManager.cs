@@ -336,7 +336,11 @@ namespace SkyCoop
 
                         if(GameManager.m_PlayerInVehicle && !GameManager.m_PlayerInVehicle.m_InVehicle)
                         {
-                            if (GameManager.m_Rest && GameManager.m_Rest.m_Bed)
+                            if (SnowShelterHook.IsInside())
+                            {
+                                BedTransfrorm = SnowShelterHook.GetOccupied().m_Bed.m_BodyPlacementTransform;
+                            }
+                            else if (GameManager.m_Rest && GameManager.m_Rest.m_Bed)
                             {
                                 BedTransfrorm = GameManager.m_Rest.m_Bed.m_BodyPlacementTransform;
                             }
@@ -415,12 +419,14 @@ namespace SkyCoop
                                 m_LocalPlayerData.m_LastSentCrouch = PM.PlayerIsCrouched();
                                 ClientSend.SendCrouch(m_LocalPlayerData.m_LastSentCrouch);
                             }
-                            if (m_LocalPlayerData.m_LastSentInVehicle != GameManager.GetPlayerInVehicle().m_InVehicle)
-                            {
-                                m_LocalPlayerData.m_LastSentInVehicle = GameManager.GetPlayerInVehicle().m_InVehicle;
-                                ClientSend.SendInVehicle(m_LocalPlayerData.m_LastSentInVehicle);
-                            }
                             Comps.NetworkPlayer.Actions Action = GetCurrentAction();
+                            // There is no room to stand in a snow shelter, so the others see us sit like in a car
+                            bool IsSitting = GameManager.GetPlayerInVehicle().m_InVehicle || (SnowShelterHook.IsInside() && Action != Comps.NetworkPlayer.Actions.Sleep);
+                            if (m_LocalPlayerData.m_LastSentInVehicle != IsSitting)
+                            {
+                                m_LocalPlayerData.m_LastSentInVehicle = IsSitting;
+                                ClientSend.SendInVehicle(IsSitting);
+                            }
                             if(m_LocalPlayerData.m_LastSentAction != Action)
                             {
                                 m_LocalPlayerData.m_LastSentAction = Action;
@@ -937,6 +943,7 @@ namespace SkyCoop
 
         public static void ExitVehicleForced()
         {
+            SnowShelterHook.ExitForced();
             if (GameManager.GetPlayerInVehicle().m_VehicleDoorUsed)
             {
                 GameManager.GetPlayerInVehicle().m_VehicleDoorUsed = null;
@@ -951,6 +958,8 @@ namespace SkyCoop
             GameManager.GetConditionComponent().m_NeverDie = false;
             s_Spectator = false;
 
+            SnowShelterHook.ExitForced(); // Moves the player, so before the teleport
+            SnowShelterHook.OnRespawn(Position != Vector3.zero);
             if(Position != Vector3.zero)
             {
                 GameManager.GetPlayerManagerComponent().TeleportPlayer(Position, Rotation);
@@ -1105,10 +1114,16 @@ namespace SkyCoop
                         IceFishingHook.OnInteractAllowed(s_LastTryInteractionComponent as IceFishingHole);
                         return;
                     }
+                    if (s_LastTryInteractionComponent is SnowShelter)
+                    {
+                        SnowShelterHook.OnInteractAllowed(s_LastTryInteractionComponent as SnowShelter);
+                        return;
+                    }
                 }
                 else
                 {
                     HUDMessage.AddMessage("Failed, interaction blocked by other player!", true, true);
+                    SnowShelterHook.OnInteractDenied();
 
                     if (s_LastTryInteractionComponent)
                     {

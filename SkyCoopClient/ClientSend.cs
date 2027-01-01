@@ -698,6 +698,33 @@ namespace SkyCoop
             SendToHost(writer);
         }
 
+        public static void SendSnowShelterState(SnowShelterState State)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientSnowShelterState);
+
+            State.Write(writer);
+
+            SendToHost(writer);
+        }
+        public static void SendSnowShelterRepaired(string GUID)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientSnowShelterRepaired);
+
+            writer.Put(GUID);
+
+            SendToHost(writer);
+        }
+        public static void SendSnowShelterRemoved(string GUID)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientSnowShelterRemoved);
+
+            writer.Put(GUID);
+
+            SendToHost(writer);
+        }
         public static void SendTookWaterFromWaterSource(string GUID, float TookWater)
         {
             NetDataWriter writer = new NetDataWriter();

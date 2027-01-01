@@ -1082,6 +1082,18 @@ namespace SkyCoop
             IceFishingHook.HandleState(State, ElapsedHours);
         }
 
+        public static void ClientSnowShelterState(NetDataReader Reader)
+        {
+            string SceneName = Reader.GetString();
+
+            SnowShelterHook.HandleState(SceneName, SnowShelterState.Read(Reader));
+        }
+
+        public static void ClientSnowShelterRemoved(NetDataReader Reader)
+        {
+            SnowShelterHook.HandleRemoved(Reader.GetString());
+        }
+
         public static void ServerAnimalControlRequest(NetDataReader Reader)
         {
             string PrefabName = Reader.GetString();

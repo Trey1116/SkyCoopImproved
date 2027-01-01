@@ -151,6 +151,7 @@ namespace SkyCoop
             LongActionHook.LateUpdate();
             BodyHarvestHook.LateUpdate();
             IceFishingHook.LateUpdate();
+            SnowShelterHook.LateUpdate();
         }
 
         public override void OnUpdate()
