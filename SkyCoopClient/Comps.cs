@@ -317,7 +317,7 @@ namespace SkyCoop
                 {
                     Transform Part = Filter.transform;
                     // Skips the glow of the lens and of the beam
-                    Light PartLight = Part.GetComponentInParent<Light>(true);
+                    Component PartLight = Part.GetComponentInParent(Il2CppInterop.Runtime.Il2CppType.Of<Light>(), true); // The generic version throws in this game
                     if (!Filter.sharedMesh || (PartLight && PartLight.transform != Root))
                     {
                         continue;
