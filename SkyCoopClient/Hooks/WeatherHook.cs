@@ -126,6 +126,18 @@ namespace SkyCoopClient
             }
         }
 
+        // In electrostatic fog, WeatherTransition.Update calls this every frame while the region or the hour doesn't allow the fog,
+        // expecting ChooseNextWeatherSet to replace it. That is blocked above, so the second call would already
+        // look for a stage past the last one and throw, every frame. The server decides when weather ends.
+        [HarmonyLib.HarmonyPatch(typeof(WeatherTransition), "ForceNextWeatherStage")]
+        private static class WeatherTransition_ForceNextWeatherStage
+        {
+            private static bool Prefix()
+            {
+                return !ModMain.IsMultiplayer();
+            }
+        }
+
         public static void HandleWeatherSync(DataStr.WeatherSyncData Data)
         {
             Weather Weather = GameManager.GetWeatherComponent();
@@ -140,20 +152,19 @@ namespace SkyCoopClient
 
                     UniStormWeatherSystem Uni = GameManager.GetUniStorm();
 
-                    if (Uni && Uni.m_CurrentRegion)
-                    {
-                        string CurrentRegion = Uni.m_CurrentRegion.name;
+                    // The region isn't known yet while the first scene loads. That counts as a region without this fog,
+                    // the next sync a second later corrects it.
+                    string CurrentRegion = Uni && Uni.m_CurrentRegion ? Uni.m_CurrentRegion.name : "";
 
-                        if(CurrentRegion != "MiningRegion" && CurrentRegion != "AirfieldRegion")
+                    if(CurrentRegion != "MiningRegion" && CurrentRegion != "AirfieldRegion")
+                    {
+                        if(PreviousType == WeatherStage.ElectrostaticFog)
                         {
-                            if(PreviousType == WeatherStage.ElectrostaticFog)
-                            {
-                                PreviousType = WeatherStage.DenseFog;
-                            }
-                            if (NewType == WeatherStage.ElectrostaticFog)
-                            {
-                                NewType = WeatherStage.DenseFog;
-                            }
+                            PreviousType = WeatherStage.DenseFog;
+                        }
+                        if (NewType == WeatherStage.ElectrostaticFog)
+                        {
+                            NewType = WeatherStage.DenseFog;
                         }
                     }
 
