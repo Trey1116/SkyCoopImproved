@@ -23,11 +23,18 @@ namespace SkyCoop
         private static float s_ReadDurationSeconds = 0;
         private static bool s_ReadingAccelerated = false;
         private static bool s_ReadStarted = false;
+        // The read in progress, so that it can still be counted when the panel closes without telling the book.
+        private static ResearchItem s_ReadBook = null;
+        private static int s_ReadMinutes = 0;
+        private static float s_ReadProgress = 0;
         // SpeedUp() or SlowDown() changed the time scale for a repair, harvest, cleaning or sharpening.
         private static bool s_ActionTimeChanged = false;
 
         private const int c_ReadStepMinutes = 10;
         private const float c_UnfinishedHours = 0.001f;
+        // Normal speed during an action. At exactly 1 the game thinks no time is being skipped, and hides the progress
+        // bar and the Cancel button.
+        private const float c_ActionTimeScale = 1.003f;
         
         public struct BlueprintOverrideData
         {
@@ -330,6 +337,12 @@ namespace SkyCoop
             {
                 if (!ModMain.IsMultiplayer()) { return true; }
 
+                if (__instance.IsReading())
+                {
+                    BeginRead(__instance);
+                    return false;
+                }
+
                 TimeOfDay timeOfDayComponent = GameManager.GetTimeOfDayComponent();
                 __instance.m_DayLengthScaleBeforeRepair = timeOfDayComponent.GetDayLengthScale();
 
@@ -476,43 +489,6 @@ namespace SkyCoop
                 return false;
             }
         }
-        [HarmonyLib.HarmonyPatch(typeof(Panel_Inventory_Examine), "StartRead")]
-        private static class Panel_Inventory_Examine_StartRead
-        {
-            private static bool Prefix(Panel_Inventory_Examine __instance, int durationMinutes, string readAudio)
-            {
-                if (!ModMain.IsMultiplayer()) { return true; }
-
-                __instance.SelectWindow(__instance.m_ActionInProgressWindow);
-                __instance.SetReadInProgress(true);
-                __instance.m_Slider_ActionProgress.value = 0f;
-                __instance.m_ElapsedProgressBarSeconds = 0f;
-                TimeOfDay timeOfDayComponent = GameManager.GetTimeOfDayComponent();
-                __instance.m_DayLengthScaleBeforeRepair = timeOfDayComponent.GetDayLengthScale();
-
-                ResearchItem Book = GetBook(__instance);
-                if (Book)
-                {
-                    LimitReadTime(__instance, Book);
-                }
-
-                // Always start at normal speed, SpeedUp() takes over once every player is ready.
-                s_ReadDurationSeconds = GetReadDurationSeconds(__instance, false);
-                __instance.m_ProgressBarTimeSeconds = s_ReadDurationSeconds;
-                s_ReadStarted = true;
-
-                __instance.m_ProgressBarAudio = GameAudioManager.PlaySound(readAudio, InterfaceManager.GetSoundEmitter());
-
-                Panel_Inventory Panel = InterfaceManager.GetPanel<Panel_Inventory>();
-
-                if (Panel)
-                {
-                    Panel.GetComponent<UIPanel>().alpha = 0f;
-                }
-
-                return false;
-            }
-        }
         [HarmonyLib.HarmonyPatch(typeof(Panel_Inventory_Examine), "UpdateActionProgressBar")]
         private static class Panel_Inventory_Examine_UpdateActionProgressBar
         {
@@ -551,7 +527,10 @@ namespace SkyCoop
                     // Read() stops at the end of the book, this only makes sure that rounding can't leave a last few seconds.
                     HoursRead += c_UnfinishedHours;
                 }
+                float ElapsedBefore = Book.m_ElapsedHours;
                 Book.Read(HoursRead);
+                s_ReadStarted = false;
+                LogRead("Reading ended", Book, ElapsedBefore, normalizedProgress, __instance.m_HoursToRead);
                 __instance.SetReadInProgress(false);
                 // OnBack() only closes the panel. Left on, this window made us look busy forever after finishing a book.
                 __instance.m_ActionInProgressWindow.SetActive(false);
@@ -605,6 +584,51 @@ namespace SkyCoop
             Panel.m_HoursToRead = Mathf.Clamp(Panel.m_HoursToRead, 1, GetMinutesLeftToRead(Book));
         }
 
+        // OnRead() doesn't call StartRead(), the compiler put its code inside. AccelerateTimeOfDay() is what it does call.
+        private static void BeginRead(Panel_Inventory_Examine Panel)
+        {
+            ResearchItem Book = GetBook(Panel);
+            if (Book)
+            {
+                LimitReadTime(Panel, Book);
+            }
+
+            // Always start at normal speed, SpeedUp() takes over once every player is ready.
+            s_ReadingAccelerated = false;
+            s_ReadDurationSeconds = GetReadDurationSeconds(Panel, false);
+            Panel.m_ElapsedProgressBarSeconds = 0f;
+            Panel.m_ProgressBarTimeSeconds = s_ReadDurationSeconds;
+
+            s_ReadStarted = true;
+            s_ReadBook = Book;
+            s_ReadMinutes = Panel.m_HoursToRead;
+            s_ReadProgress = 0;
+
+            TimeOfDay TimeOfDay = GameManager.GetTimeOfDayComponent();
+            Panel.m_DayLengthScaleBeforeRepair = 1f;
+            TimeOfDay.Accelerate(s_ReadDurationSeconds * c_ActionTimeScale, Panel.m_HoursToRead / 60f, false);
+            Panel.m_TimeAccelerated = true;
+            SkyCoop.Logger.Log($"Reading started, {s_ReadMinutes} minutes selected");
+        }
+
+        private static void LogRead(string Event, ResearchItem Book, float ElapsedBefore, float Progress, int Minutes)
+        {
+            SkyCoop.Logger.Log($"{Event} at {Progress * 100f:0.0}% of {Minutes} minutes, book went from {ElapsedBefore * 60f:0.0} to {Book.m_ElapsedHours * 60f:0.0} of {Book.GetTimeRequirementHoursPrecise() * 60f:0} minutes");
+        }
+
+        // The panel went away in the middle of reading, without ReadComplete(). What was read until then still counts.
+        private static void KeepUnfinishedRead()
+        {
+            if (s_ReadBook && ModMain.IsMultiplayer())
+            {
+                float ElapsedBefore = s_ReadBook.m_ElapsedHours;
+                float HoursLeft = Mathf.Max(0f, s_ReadBook.GetTimeRequirementHoursPrecise() - ElapsedBefore - c_UnfinishedHours);
+                s_ReadBook.Read(Mathf.Min(s_ReadProgress * s_ReadMinutes / 60f, HoursLeft));
+                LogRead("Reading was cut off", s_ReadBook, ElapsedBefore, s_ReadProgress, s_ReadMinutes);
+            }
+            s_ReadBook = null;
+        }
+
         private static float GetReadDurationSeconds(Panel_Inventory_Examine Panel, bool Accelerated)
         {
             // In multiplayer m_HoursToRead holds minutes. One real second is 12 in-game seconds.
@@ -625,6 +649,7 @@ namespace SkyCoop
             }
             s_ReadDurationSeconds = Duration;
             Panel.m_ProgressBarTimeSeconds = Duration;
+            s_ReadProgress = Mathf.Clamp01(Panel.m_ElapsedProgressBarSeconds / Duration);
         }
 
         private static void SetReadingAccelerated(Panel_Inventory_Examine Panel, bool Accelerated)
@@ -637,8 +662,8 @@ namespace SkyCoop
 
             ApplyReadDuration(Panel);
             // Same rate as the server clock, so local needs match the time that really passes.
-            GameManager.GetTimeOfDayComponent().SetDayLengthScale(Accelerated ? 1f / (float)DataStr.c_SpeedUpTimeScale : 1f);
-            SkyCoop.Logger.Log(Accelerated ? "Reading speedup" : "Reading slowdown");
+            GameManager.GetTimeOfDayComponent().SetDayLengthScale(Accelerated ? 1f / (float)DataStr.c_SpeedUpTimeScale : c_ActionTimeScale);
+            SkyCoop.Logger.Log(Accelerated ? $"Reading speedup at {s_ReadProgress * 100f:0.0}%" : $"Reading slowdown at {s_ReadProgress * 100f:0.0}%");
         }
 
         // The window inside the panel stays switched on when the panel closes, so activeSelf isn't enough.
@@ -660,9 +685,11 @@ namespace SkyCoop
             bool InProgress = ModMain.IsMultiplayer() && IsActionInProgress(Panel);
             bool Reading = InProgress && Panel.IsReading();
 
-            if (s_ReadStarted && !Reading)
+            bool CutOff = s_ReadStarted && !Reading;
+            if (CutOff)
             {
                 s_ReadStarted = false;
+                KeepUnfinishedRead();
                 if (Panel && Panel.IsReading())
                 {
                     // Closed in the middle of reading, the next action on this panel must not be treated as reading.
@@ -671,7 +698,7 @@ namespace SkyCoop
                 }
             }
 
-            if ((s_ReadingAccelerated && !Reading) || (s_ActionTimeChanged && !InProgress))
+            if (CutOff || (s_ReadingAccelerated && !Reading) || (s_ActionTimeChanged && !InProgress))
             {
                 s_ReadingAccelerated = false;
                 s_ActionTimeChanged = false;
