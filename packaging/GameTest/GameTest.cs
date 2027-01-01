@@ -874,13 +874,13 @@ namespace SkyCoopGameTest
             Friend.gameObject.SetActive(true);
 
             // The friend walks back to m_Position by itself
-            void Stand(float Side)
+            void Stand(float Side, float Distance = 1.7f, float Left = 0, float Tilt = 20)
             {
                 Friend.m_Action = Comps.NetworkPlayer.Actions.None;
-                Friend.m_Position = Me.position + Ahead * 1.7f;
+                Friend.m_Position = Me.position + Ahead * Distance + Vector3.Cross(Ahead, Vector3.up) * Left;
                 Friend.m_Rotation = Quaternion.LookRotation(Ahead) * Quaternion.Euler(0, Side, 0);
                 Friend.transform.SetPositionAndRotation(Friend.m_Position, Friend.m_Rotation);
-                Friend.m_Tilt = 20;
+                Friend.m_Tilt = Tilt;
                 Friend.gameObject.SetActive(true);
             }
 
@@ -907,6 +907,15 @@ namespace SkyCoopGameTest
                     for (float End = Time.realtimeSinceStartup + 1.5f; Time.realtimeSinceStartup < End;) { Stand(150); yield return null; }
                     Shot($"flashlight-{Name}-{State}-front");
                     for (float End = Time.realtimeSinceStartup + 0.5f; Time.realtimeSinceStartup < End;) { Stand(150); yield return null; }
+
+                    // The beam on the wall ahead of both of us, without the lamp of the test
+                    GameObject Lamp = GameObject.Find("GameTestLight");
+                    if (Lamp) { Lamp.GetComponent<Light>().enabled = false; }
+                    for (float End = Time.realtimeSinceStartup + 2; Time.realtimeSinceStartup < End;) { Stand(0, 1.5f, 1, 10); yield return null; }
+                    Write($"  beam mask {Beam.cullingMask}, colour {Beam.color.r:0.00} {Beam.color.g:0.00} {Beam.color.b:0.00}, shadows {Beam.shadows}, cookie {(Beam.cookie ? Beam.cookie.name : "none")}, mode {Beam.renderMode}");
+                    Shot($"flashlight-{Name}-{State}-beam");
+                    for (float End = Time.realtimeSinceStartup + 0.5f; Time.realtimeSinceStartup < End;) { Stand(0, 1.5f, 1, 10); yield return null; }
+                    if (Lamp) { Lamp.GetComponent<Light>().enabled = true; }
                 }
             }
             Friend.SetGear("", 0);
