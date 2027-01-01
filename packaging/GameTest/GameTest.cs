@@ -553,18 +553,14 @@ namespace SkyCoopGameTest
             {
                 if ((int)Blueprint.m_CraftingResultType != 0 || !Blueprint.m_CraftedResultGear) { continue; }
                 Longest.Add(Blueprint);
-                if (Blueprint.m_RequiredGear == null || Blueprint.m_RequiredGear.Length == 0 || Blueprint.m_UsesPhoto || Blueprint.Locked) { continue; }
+                if (Blueprint.m_RequiredGear == null || Blueprint.m_RequiredGear.Length == 0 || Blueprint.m_UsesPhoto) { continue; }
                 if (Blueprint.m_RequiredPowder != null && Blueprint.m_RequiredPowder.Length > 0 || Blueprint.m_RequiredLiquid != null && Blueprint.m_RequiredLiquid.Length > 0) { continue; }
                 if (Best == null || Blueprint.m_DurationMinutes > Best.m_DurationMinutes) { Best = Blueprint; }
             }
             Longest.Sort((A, B) => B.m_DurationMinutes.CompareTo(A.m_DurationMinutes));
             for (int i = 0; i < 5 && i < Longest.Count; i++) { Write($"  {Longest[i].name}, {Longest[i].m_DurationMinutes} minutes, locked {Longest[i].Locked}"); }
             if (Best == null) { throw new Exception("no blueprint"); }
-            if (Best.m_DurationMinutes < 60)
-            {
-                Write($"  the longest one here takes {Best.m_DurationMinutes} minutes, set to 300");
-                Best.m_DurationMinutes = 300;
-            }
+            Best.Locked = false; // Nobody has learned it here
             Write($"  {Best.name}, {Best.m_DurationMinutes} minutes, made at {Best.m_RequiredCraftingLocation}");
             Best.m_RequiredCraftingLocation = CraftingLocation.Anywhere; // There is no workbench here
             Best.m_RequiredTool = null;
@@ -590,13 +586,16 @@ namespace SkyCoopGameTest
             // Long crafts offer to work on it for half an hour at a time. Do all of it.
             CraftingRequirementTimeSelect Select = Panel.m_RequirementContainer.m_TimeSelect;
             Write($"  panel offers {Select.m_DisplayedCraftingTime} of {Select.m_TotalCraftingTime} minutes");
-            Select.m_DisplayedCraftingTime = Select.m_TotalCraftingTime;
+            Select.m_TotalCraftingTime = Best.m_DurationMinutes;
+            Select.m_DisplayedCraftingTime = Best.m_DurationMinutes;
             float Hours = Mathf.Max(0.12f, Panel.GetFinalCraftingTimeWithAllModifiers() / 60f); // The game's own minimum
             int Items = GameManager.GetInventoryComponent().m_Items.Count;
             Body Before = Measure();
             Panel.OnBeginCrafting();
             yield return new WaitForSecondsRealtime(1);
             Check(Panel.m_CraftingOperation.InProgress, "is crafting");
+            Write($"  expected {N(Hours * 60)} minutes, charged {N(Charged() * 60)}");
+            Check(Mathf.Abs(Charged() * 60 - Best.m_DurationMinutes) < 1, "all of it in one go");
             Shot("crafting");
             yield return Until(() => !Panel.m_CraftingOperation.InProgress, 120, "the end");
             yield return new WaitForSecondsRealtime(1);
@@ -856,10 +855,34 @@ namespace SkyCoopGameTest
         {
             Comps.NetworkPlayer Friend = PlayersManager.GetPlayer(s_FriendId);
             Transform Me = GameManager.GetPlayerTransform();
-            Friend.transform.position = Me.position + Me.forward * 1.6f;
-            Friend.transform.rotation = Me.rotation * Quaternion.Euler(0, 90, 0);
-            Friend.m_Tilt = 20;
+            Vector3 Here = Me.position;
+            float Best = -1, Turn = 0;
+            for (int Angle = 0; Angle < 360; Angle += 15) // Look where there is space
+            {
+                Vector3 Way = Quaternion.Euler(0, Angle, 0) * Vector3.forward;
+                float Space = Physics.Raycast(Here + Vector3.up * 1.2f, Way, out RaycastHit Hit, 20, ~(1 << Me.gameObject.layer)) ? Hit.distance : 20;
+                if (Space > Best) { Best = Space; Turn = Angle; }
+            }
+            GameManager.GetPlayerManagerComponent().TeleportPlayer(Here, Quaternion.Euler(0, Turn, 0));
+            yield return new WaitForSecondsRealtime(2);
+            Transform Eyes = GameManager.GetMainCamera().transform;
+            Vector3 Ahead = Eyes.forward;
+            Ahead.y = 0;
+            Ahead.Normalize();
+            Write($"  {N(Best)} m of space, camera {N(Eyes.eulerAngles.y)}, wanted {N(Turn)}");
+            GameTest.Friend(0);
             Friend.gameObject.SetActive(true);
+
+            // The friend walks back to m_Position by itself
+            void Stand(float Side)
+            {
+                Friend.m_Action = Comps.NetworkPlayer.Actions.None;
+                Friend.m_Position = Me.position + Ahead * 1.7f;
+                Friend.m_Rotation = Quaternion.LookRotation(Ahead) * Quaternion.Euler(0, Side, 0);
+                Friend.transform.SetPositionAndRotation(Friend.m_Position, Friend.m_Rotation);
+                Friend.m_Tilt = 20;
+                Friend.gameObject.SetActive(true);
+            }
 
             foreach (string Name in new string[] { "GEAR_Flashlight", "GEAR_Flashlight_LongLasting" })
             {
@@ -870,7 +893,7 @@ namespace SkyCoopGameTest
                 foreach (int State in new int[] { GearLights.Unlit, GearLights.Lit, GearLights.LitHigh })
                 {
                     Friend.SetGear(Name, State);
-                    yield return new WaitForSecondsRealtime(2);
+                    for (float End = Time.realtimeSinceStartup + 2; Time.realtimeSinceStartup < End;) { Stand(90); yield return null; }
                     Light Beam = Gear.transform.FindChild("RemoteFlashlight").GetComponent<Light>();
                     Check(Gear.gameObject.activeInHierarchy, $"{Name} is in the hand");
                     Check(Beam.enabled == (State != GearLights.Unlit), $"{Name} state {State}, light {Beam.enabled}, {Beam.type}, intensity {N(Beam.intensity)}, range {N(Beam.range)}, angle {N(Beam.spotAngle)}");
@@ -878,8 +901,12 @@ namespace SkyCoopGameTest
                     Check(Off < 3, $"it points {N(Off)} degrees away from where the friend looks");
                     float FromHand = Vector3.Distance(Beam.transform.position, Gear.transform.parent.position);
                     Check(FromHand < 0.5f, $"the lens is {N(FromHand)} m from the wrist");
-                    Shot($"flashlight-{Name}-{State}");
-                    yield return new WaitForSecondsRealtime(1);
+                    Vector3 OnScreen = GameManager.GetMainCamera().WorldToViewportPoint(Gear.transform.position);
+                    Check(OnScreen.z > 0 && OnScreen.x > 0 && OnScreen.x < 1 && OnScreen.y > 0 && OnScreen.y < 1, $"it is in the picture, at {N(OnScreen.x)} {N(OnScreen.y)}, {N(OnScreen.z)} m away");
+                    Shot($"flashlight-{Name}-{State}-side");
+                    for (float End = Time.realtimeSinceStartup + 1.5f; Time.realtimeSinceStartup < End;) { Stand(150); yield return null; }
+                    Shot($"flashlight-{Name}-{State}-front");
+                    for (float End = Time.realtimeSinceStartup + 0.5f; Time.realtimeSinceStartup < End;) { Stand(150); yield return null; }
                 }
             }
             Friend.SetGear("", 0);
@@ -960,6 +987,12 @@ namespace SkyCoopGameTest
             yield return Until(Opened, 8, What);
             Check(Me().m_InteractionGUID == IceFishingHook.GetGUID(Hole), "the hole is locked for us");
             yield return new WaitForSecondsRealtime(1);
+        }
+
+        private static void TakeFish(PlayerManager PM)
+        {
+            PM.m_PickupAction?.Invoke();
+            PM.ExitInspectGearMode(false);
         }
 
         private static IEnumerator Released()
@@ -1063,13 +1096,13 @@ namespace SkyCoopGameTest
             {
                 yield return new WaitForSecondsRealtime(1.5f);
                 Shot("fishing-fish");
-                PM.m_PickupAction?.Invoke();
-                PM.ExitInspectGearMode(false);
-                yield return new WaitForSecondsRealtime(1);
+                TakeFish(PM);
+                yield return new WaitForSecondsRealtime(0.3f);
                 Check(GameManager.GetInventoryComponent().m_Items.Count > Items, "the fish is in the backpack");
-                if (Hole.m_State == FishingState.ActiveFishing) { Hole.m_NextCatch.m_MinutesToNextCatch = 1000; }
             }
-            yield return Until(() => Hole.m_State != FishingState.ActiveFishing, 60, "the end of the hour");
+            int More = 0;
+            yield return Until(() => { if (PM.IsInspectModeActive()) { TakeFish(PM); More++; } return Hole.m_State != FishingState.ActiveFishing; }, 60, "the end of the hour");
+            Write($"  and {More} more");
             yield return null;
             Compare("an hour with a fish", Before, 1);
             yield return Released();
@@ -1113,8 +1146,7 @@ namespace SkyCoopGameTest
             if (PM.IsInspectModeActive())
             {
                 yield return new WaitForSecondsRealtime(1);
-                PM.m_PickupAction?.Invoke();
-                PM.ExitInspectGearMode(false);
+                TakeFish(PM);
             }
             yield return new WaitForSecondsRealtime(2);
             Write($"  {GameManager.GetInventoryComponent().m_Items.Count - Fish} more items, hole {Hole.m_State}");
