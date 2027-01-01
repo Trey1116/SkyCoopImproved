@@ -185,13 +185,9 @@ namespace SkyCoop
             {
                 return true;
             }
-            Panel_Inventory_Examine Panel_Inventory_Examine = InterfaceManager.GetPanel<Panel_Inventory_Examine>();
-            if (Panel_Inventory_Examine)
+            if (CraftingHook.IsActionInProgress(InterfaceManager.GetPanel<Panel_Inventory_Examine>()))
             {
-                if(Panel_Inventory_Examine.m_ActionInProgressWindow.activeSelf)
-                {
-                    return true;
-                }
+                return true;
             }
             Panel_BreakDown Panel_BreakDown = InterfaceManager.GetPanel<Panel_BreakDown>();
             if (Panel_BreakDown)
