@@ -57,6 +57,7 @@ namespace SkyCoopGameTest
             File.WriteAllText(Path.Combine(s_Folder, "results.txt"), "");
             File.Delete(Path.Combine(s_Folder, "run.txt")); // One run only
             s_StartedAt = Time.realtimeSinceStartup;
+            Application.runInBackground = true;
             MelonCoroutines.Start(Main());
         }
 
@@ -100,6 +101,9 @@ namespace SkyCoopGameTest
         {
             if (!s_Active) { return; }
 
+            // Goes on without focus, and never takes the mouse from whoever is using the PC
+            Application.runInBackground = true;
+            FreeMouse();
             s_Friend?.PollEvents();
 
             if (Time.realtimeSinceStartup - s_StartedAt > 1080)
@@ -107,6 +111,17 @@ namespace SkyCoopGameTest
                 Write("Took more than 18 minutes, giving up");
                 Quit();
             }
+        }
+
+        public override void OnLateUpdate()
+        {
+            if (s_Active) { FreeMouse(); }
+        }
+
+        private static void FreeMouse()
+        {
+            if (Cursor.lockState != CursorLockMode.None) { Cursor.lockState = CursorLockMode.None; }
+            if (!Cursor.visible) { Cursor.visible = true; }
         }
 
         private static void Quit()
@@ -164,9 +179,15 @@ namespace SkyCoopGameTest
         private static IEnumerator Until(Func<bool> Ready, float Seconds, string What)
         {
             float EndAt = Time.realtimeSinceStartup + Seconds;
+            float SayAt = Time.realtimeSinceStartup + 20;
             while (!Ready())
             {
                 if (Time.realtimeSinceStartup > EndAt) { throw new TimeoutException("waited too long for " + What); }
+                if (Time.realtimeSinceStartup > SayAt)
+                {
+                    SayAt += 20;
+                    Write($"  waiting for {What}, scene {ModMain.GetCurrentSceneName()}");
+                }
                 yield return null;
             }
         }
@@ -209,6 +230,8 @@ namespace SkyCoopGameTest
                 if (Time.realtimeSinceStartup > EndAt) { Shot("no-menu"); throw new TimeoutException("no main menu"); }
                 yield return new WaitForSecondsRealtime(1);
             }
+            Write("In the main menu");
+            Shot("menu");
             yield return new WaitForSecondsRealtime(8);
 
             if (PersistentDataPath.m_Path != Saves) { throw new Exception("Saves go to " + PersistentDataPath.m_Path + ", stopping"); }
@@ -217,6 +240,7 @@ namespace SkyCoopGameTest
             FilesManager.SetSavesFolder(Saves);
             ModMain.Server = new Server(new DataStr.ServerConfig() { m_ServerName = "GameTest", m_Seed = 20270101, m_SceneToSpawn = "CampOffice", m_ExperienceMode = "Stalker" });
             ModMain.Server.StartServer();
+            Write("The server runs");
             yield return new WaitForSecondsRealtime(1);
             ModMain.Client.ConnectToServer("localhost");
 
