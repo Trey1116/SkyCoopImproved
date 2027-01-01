@@ -715,7 +715,7 @@ namespace SkyCoopClient
 
         public static void LateUpdate()
         {
-            CraftingHook.RestoreTimeAfterReading();
+            CraftingHook.RestoreTimeAfterAction();
 
             if (!ModMain.IsMultiplayer())
             {
