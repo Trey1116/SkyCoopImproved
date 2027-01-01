@@ -24,6 +24,7 @@ namespace SkyCoopClient
             s_LoadingFlag = true;
             SkyCoop.Logger.Log(ConsoleColor.DarkMagenta, "Start loading scenes...");
             SnowShelterHook.OnSceneUnload();
+            CougarHook.OnSceneUnload();
             if (ModMain.IsMultiplayer())
             {
                 CarcassesManager.OnSceneUnload();

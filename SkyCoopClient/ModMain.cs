@@ -172,6 +172,7 @@ namespace SkyCoop
 
             if(Server != null && Server.m_IsReady)
             {
+                Server.m_Config.m_Cougars = Settings.m_Options.m_Cougars;
                 Server.Update();
             }
 
