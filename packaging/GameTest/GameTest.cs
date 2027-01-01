@@ -219,15 +219,35 @@ namespace SkyCoopGameTest
         }
 
         // ---- World ----
+        private static void PassBootScreens(int Waited)
+        {
+            string State = "";
+            foreach (EmptyScene Scene in UnityEngine.Object.FindObjectsOfType<EmptyScene>())
+            {
+                State += $" loading state {Scene.m_State}, result {Scene.m_ErrorResult}";
+            }
+            foreach (Panel_Boot Boot in UnityEngine.Object.FindObjectsOfType<Panel_Boot>())
+            {
+                bool Main = Boot.m_MainDisclaimer && Boot.m_MainDisclaimer.activeInHierarchy;
+                State += $", screen {Boot.m_DisclaimerScreenIndex} of {Boot.m_DisclaimerScreenList.Length}, main {Main}, ready {Boot.ReadyToActivateScene}, loaded {Boot.m_SceneLoaded}, hold {Boot.m_HoldLoadingUntilInputGiven}, error {Boot.m_ErrorResult}";
+                if (Waited < 5) { continue; }
+                if (Main && Boot.m_ErrorResult == 0) { Boot.ReadyToActivateScene = true; }
+                else if (!Main && Waited % 4 == 0 && !Boot.ReadyToActivateScene && Boot.m_DisclaimerScreenIndex < Boot.m_DisclaimerScreenList.Length) { Boot.OnNextDisclaimerScreen(); }
+            }
+            if (Waited % 10 == 0) { Write($"  waiting for the menu, scene {UnityEngine.SceneManagement.SceneManager.GetActiveScene().name},{State}, focus {Application.isFocused}"); }
+        }
+
         private static IEnumerator StartWorld()
         {
             float EndAt = Time.realtimeSinceStartup + 240;
             Panel_MainMenu Menu = null;
+            int Waited = 0;
             while (true)
             {
                 try { Menu = InterfaceManager.GetPanel<Panel_MainMenu>(); } catch (Exception) { Menu = null; }
                 if (Menu && Menu.IsEnabled()) { break; }
                 if (Time.realtimeSinceStartup > EndAt) { Shot("no-menu"); throw new TimeoutException("no main menu"); }
+                try { PassBootScreens(Waited++); } catch (Exception e) { Write("  boot screens: " + e); }
                 yield return new WaitForSecondsRealtime(1);
             }
             Write("In the main menu");
