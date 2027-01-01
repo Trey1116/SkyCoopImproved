@@ -17,6 +17,7 @@ using SkyCoopClient;
 using SkyCoopServer;
 using System.Collections;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -105,12 +106,42 @@ namespace SkyCoopGameTest
         {
             private static void Postfix(ref bool __result)
             {
-                if (s_Active) { __result = true; }
+                if (s_Active && !s_InWorld) { __result = true; }
             }
         }
 
         // The same on the loading screen
         private static bool s_Loading = false;
+        private static bool s_InWorld = false;
+
+        // Whoever uses the PC keeps the keyboard: what they type would open maps and light flares in the test
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr Window);
+        [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr Window, uint Command);
+        [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr Window);
+        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr Window);
+        [DllImport("user32.dll")] private static extern int GetWindowTextLength(IntPtr Window);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr Window, out uint Process);
+
+        private static float s_NextFocusCheck = 0;
+        private static int s_FocusGiven = 0;
+
+        private static void GiveFocusBack()
+        {
+            if (!Application.isFocused || Time.realtimeSinceStartup < s_NextFocusCheck) { return; }
+            s_NextFocusCheck = Time.realtimeSinceStartup + 0.25f;
+            IntPtr Game = GetForegroundWindow();
+            GetWindowThreadProcessId(Game, out uint Process);
+            if (Process != (uint)Environment.ProcessId) { return; }
+            for (IntPtr Next = GetWindow(Game, 2); Next != IntPtr.Zero; Next = GetWindow(Next, 2))
+            {
+                GetWindowThreadProcessId(Next, out uint Other);
+                if (Other == Process || !IsWindowVisible(Next) || IsIconic(Next) || GetWindowTextLength(Next) == 0) { continue; }
+                bool Ok = SetForegroundWindow(Next);
+                if (s_FocusGiven++ < 5) { Write($"  gave the keyboard back, {Ok}"); }
+                return;
+            }
+        }
 
         [HarmonyLib.HarmonyPatch(typeof(InputManager), "AnyButtonsOrKeysPressed")]
         private static class InputManager_AnyButtonsOrKeysPressed
@@ -134,6 +165,7 @@ namespace SkyCoopGameTest
             // Goes on without focus, and never takes the mouse from whoever is using the PC
             Application.runInBackground = true;
             FreeMouse();
+            GiveFocusBack();
             s_Friend?.PollEvents();
 
             if (Time.realtimeSinceStartup - s_StartedAt > 1080)
@@ -315,6 +347,7 @@ namespace SkyCoopGameTest
             s_Loading = true;
             yield return Until(() => !IsLoading(), 90, "the loading screen to go away");
             s_Loading = false;
+            s_InWorld = true;
             yield return new WaitForSecondsRealtime(8);
             Write($"In {ModMain.GetCurrentSceneName()}, {ExperienceModeManager.GetCurrentExperienceModeType()}");
 
@@ -515,14 +548,23 @@ namespace SkyCoopGameTest
             // The longest one that needs no water or powder
             BlueprintData Best = null;
             Write($"  {Panel.m_Blueprints.Count} blueprints");
+            List<BlueprintData> Longest = new List<BlueprintData>();
             foreach (BlueprintData Blueprint in Panel.m_Blueprints)
             {
-                if (Blueprint.m_RequiredGear == null || Blueprint.m_RequiredGear.Length == 0) { continue; }
+                if ((int)Blueprint.m_CraftingResultType != 0 || !Blueprint.m_CraftedResultGear) { continue; }
+                Longest.Add(Blueprint);
+                if (Blueprint.m_RequiredGear == null || Blueprint.m_RequiredGear.Length == 0 || Blueprint.m_UsesPhoto || Blueprint.Locked) { continue; }
                 if (Blueprint.m_RequiredPowder != null && Blueprint.m_RequiredPowder.Length > 0 || Blueprint.m_RequiredLiquid != null && Blueprint.m_RequiredLiquid.Length > 0) { continue; }
-                if (Blueprint.m_UsesPhoto || Blueprint.Locked || (int)Blueprint.m_CraftingResultType != 0 || Blueprint.GetCraftedResult() == null) { continue; }
                 if (Best == null || Blueprint.m_DurationMinutes > Best.m_DurationMinutes) { Best = Blueprint; }
             }
+            Longest.Sort((A, B) => B.m_DurationMinutes.CompareTo(A.m_DurationMinutes));
+            for (int i = 0; i < 5 && i < Longest.Count; i++) { Write($"  {Longest[i].name}, {Longest[i].m_DurationMinutes} minutes, locked {Longest[i].Locked}"); }
             if (Best == null) { throw new Exception("no blueprint"); }
+            if (Best.m_DurationMinutes < 60)
+            {
+                Write($"  the longest one here takes {Best.m_DurationMinutes} minutes, set to 300");
+                Best.m_DurationMinutes = 300;
+            }
             Write($"  {Best.name}, {Best.m_DurationMinutes} minutes, made at {Best.m_RequiredCraftingLocation}");
             Best.m_RequiredCraftingLocation = CraftingLocation.Anywhere; // There is no workbench here
             Best.m_RequiredTool = null;
@@ -1055,6 +1097,16 @@ namespace SkyCoopGameTest
             Check(Hole.m_ActiveTipup && Hole.HasCaughtFish, "two hours later it has a fish");
             Shot("fishing-tipup-fish");
             int Fish = GameManager.GetInventoryComponent().m_Items.Count;
+            if (Hole.m_FrozenPercent > 0)
+            {
+                Write($"  {Hole.m_FrozenPercent} % frozen again, breaking the ice first");
+                yield return OpenHole(Hole, () => Clear.IsEnabled(), "the panel for the ice");
+                Clear.OnBreakIce();
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Until(() => !Clear.IsClearingIce(), 40, "the ice to break");
+                yield return Released();
+                Check(Hole.m_ActiveTipup && Hole.HasCaughtFish, "the fish is still on it");
+            }
             Hole.PerformInteraction();
             yield return Until(() => PM.IsInspectModeActive() || Hole.m_State == FishingState.Idle, 10, "the fish of the tip-up");
             Check(PM.IsInspectModeActive(), "the tip-up gives its fish");
