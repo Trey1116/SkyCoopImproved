@@ -666,16 +666,6 @@ namespace SkyCoop
             SendToHost(writer);
         }
 
-        public static void SendIsWorking(bool IsWorking)
-        {
-            NetDataWriter writer = new NetDataWriter();
-            writer.Put((int)Packet.Type.ClientIsWorking);
-
-            writer.Put(IsWorking);
-
-            SendToHost(writer);
-        }
-
         public static void SendWaterSource(string GUID, float Min, float Max, float ChanceToBeBad)
         {
             NetDataWriter writer = new NetDataWriter();
@@ -697,6 +687,17 @@ namespace SkyCoop
 
             SendToHost(writer);
         }
+
+        public static void SendCookingSkip(CookingSkipData Skip)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientCookingSkip);
+
+            Skip.Write(writer);
+
+            SendToHost(writer);
+        }
+
         public static void SendTookWaterFromWaterSource(string GUID, float TookWater)
         {
             NetDataWriter writer = new NetDataWriter();

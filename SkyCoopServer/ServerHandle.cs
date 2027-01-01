@@ -1501,18 +1501,6 @@ namespace SkyCoopServer
             }
         }
 
-        public static void ClientIsWorking(NetPeer Client, NetDataReader Reader, Server ServerInstance)
-        {
-            PlayerData Player = ServerInstance.GetPlayerDataByNetPeer(Client);
-
-            if (Player != null)
-            {
-                bool IsWorking = Reader.GetBool();
-
-                Player.m_IsWorking = IsWorking;
-            }
-        }
-
         public static void ClientWaterSourceInteraction(NetPeer Client, NetDataReader Reader, Server ServerInstance)
         {
             PlayerData Player = ServerInstance.GetPlayerDataByNetPeer(Client);

@@ -1,174 +1,158 @@
 using Il2Cpp;
 using SkyCoop;
-using SkyCoopServer;
+using System.Collections.Generic;
+using System.Reflection;
 using UnityEngine;
 
 namespace SkyCoopClient
 {
-    // Milling, mapping with charcoal, ropes, snow shelters and progress bars that skip time (clearing ice, fishing,
-    // rock caches, taking a campfire apart) speed up the local clock on their own. The server owns the clock here, so
-    // they work the same way as breaking down and crafting: a fifth of the in-game time, in real time, faster once
-    // everyone is busy.
+    // Long actions (crafting, reading, repairs, carcasses, breaking down, every progress bar that skips time) call
+    // TimeOfDay.Accelerate. The server owns the clock, so here the clock doesn't move for them. Each player finishes
+    // the action alone, in the few real seconds the game gives it, and only pays the hunger, thirst, fatigue and cold
+    // of the hours it stands for. Sleeping and passing time still move the shared clock, see SleepHook.
     public static class LongActionHook
     {
-        private const float c_DurationScale = 0.2f;
-        private const float c_NormalTimeScale = 12f; // In-game seconds per real second
-        private const float c_ClockMargin = 1.003f; // Same as the other actions, the game only sees sped up time when it isn't exactly 1
+        // An action costs a fifth of its original time, unless something already shortened it or needs the whole time.
+        public const float c_DurationScale = 0.2f;
 
-        // The server skips 20 in-game minutes at once when everyone is busy, too much for just a short progress bar.
-        private const float c_MinRealSecondsToShare = 10f;
+        // At exactly 1 the game thinks no time is being skipped, and hides the progress bar and the Cancel button.
+        private const float c_ActionTimeScale = 1.003f;
 
-        private const float c_NewActionSeconds = 1f;
+        // Real seconds after the end of an action before a time scale that it left behind is put back.
+        private const float c_LeftBehindSeconds = 2f;
 
-        // One action that calls TimeOfDay.Accelerate itself, then counts real seconds up to a duration.
-        private abstract class LongAction
+        private static float s_Hours = 0; // What the game wanted to skip
+        private static float s_ChargedHours = 0;
+        private static float s_RealSeconds = 0;
+        private static float s_ElapsedSeconds = 0;
+        private static bool s_Running = false; // False while paused
+        private static int s_KeepHoursFrame = -1;
+        private static bool s_ByPass = false;
+
+        // The next action that starts in this frame costs exactly the hours it asks for.
+        public static void KeepHours()
         {
-            public abstract string Name { get; }
-            // Points at the object doing the action. False when nothing is in progress.
-            public abstract bool FindActive();
-            // The object is gone after a scene change, or was used up by the action.
-            public abstract bool Exists { get; }
-            public abstract float Duration { get; set; }
-            public abstract float Elapsed { get; set; }
-            // Set when starting the action doesn't write a new duration, so ours has to be undone afterwards.
-            public virtual bool RestoreDuration => true;
-            public virtual bool IsPaused => false;
-            public virtual void OnClockChanged() { }
+            s_KeepHoursFrame = Time.frameCount;
         }
 
-        private class ProgressBarAction : LongAction
+        public static bool IsWorking()
         {
-            private Panel_GenericProgressBar m_Panel = null;
+            return s_Running && s_ElapsedSeconds < s_RealSeconds;
+        }
 
-            public override string Name => "Progress bar";
-            public override bool FindActive()
+        // For sleeping and passing time, which do move the clock.
+        public static void AccelerateSharedTime(Rest Rest, int Minutes, float RealSeconds)
+        {
+            s_ByPass = true;
+            try
             {
-                m_Panel = InterfaceManager.GetPanel<Panel_GenericProgressBar>();
-                return m_Panel && m_Panel.m_TimeAccelerated;
+                Rest.AccelerateTimeOfDay(Minutes, RealSeconds, false);
             }
-            public override bool Exists => m_Panel;
-            public override float Duration { get => m_Panel.m_ProgressBarDurationSeconds; set => m_Panel.m_ProgressBarDurationSeconds = value; }
-            public override float Elapsed { get => m_Panel.m_ProgressBarElapsedSeconds; set => m_Panel.m_ProgressBarElapsedSeconds = value; }
-            public override bool RestoreDuration => false;
-            public override bool IsPaused => m_Panel.IsPaused();
-            // Applied again when the bar is resumed
-            public override void OnClockChanged()
+            finally
             {
-                m_Panel.m_DayLengthScaleAccelerated = GameManager.GetTimeOfDayComponent().GetDayLengthScale();
+                s_ByPass = false;
             }
         }
 
-        private class MillingAction : LongAction
+        // How many in-game minutes of the action fit into one minute on the clock.
+        public static float GetCompression()
         {
-            private Panel_Milling m_Panel = null;
+            if (s_RealSeconds <= 0) { return 1f; }
 
-            public override string Name => "Milling";
-            public override bool FindActive()
-            {
-                m_Panel = InterfaceManager.GetPanel<Panel_Milling>();
-                return m_Panel && m_Panel.IsAcceleratingTime();
-            }
-            public override bool Exists => m_Panel;
-            public override float Duration { get => m_Panel.m_RepairRealTimeSeconds; set => m_Panel.m_RepairRealTimeSeconds = value; }
-            public override float Elapsed { get => m_Panel.m_RealTimeCraftingElapsed; set => m_Panel.m_RealTimeCraftingElapsed = value; }
+            return Mathf.Max(1f, GetClockScale() * s_Hours / s_RealSeconds);
         }
 
-        private class ShelterBuildAction : LongAction
+        // Real seconds of one in-game hour
+        private static float GetClockScale()
         {
-            private Panel_SnowShelterBuild m_Panel = null;
-
-            public override string Name => "Snow shelter building";
-            public override bool FindActive()
-            {
-                m_Panel = InterfaceManager.GetPanel<Panel_SnowShelterBuild>();
-                return m_Panel && m_Panel.IsAcceleratingTime();
-            }
-            public override bool Exists => m_Panel;
-            public override float Duration { get => m_Panel.m_RealtimeSecondsToBuild; set => m_Panel.m_RealtimeSecondsToBuild = value; }
-            public override float Elapsed { get => m_Panel.m_RealtimeSecondsSpentBuilding; set => m_Panel.m_RealtimeSecondsSpentBuilding = value; }
+            return GameManager.GetUniStorm().m_DayLength / 24f;
         }
-
-        private class ShelterInteractAction : LongAction
-        {
-            private Panel_SnowShelterInteract m_Panel = null;
-
-            public override string Name => "Snow shelter repair";
-            public override bool FindActive()
-            {
-                m_Panel = InterfaceManager.GetPanel<Panel_SnowShelterInteract>();
-                return m_Panel && m_Panel.IsAcceleratingTime();
-            }
-            public override bool Exists => m_Panel;
-            public override float Duration { get => m_Panel.m_RealtimeSecondsToRepairOrDismantle; set => m_Panel.m_RealtimeSecondsToRepairOrDismantle = value; }
-            public override float Elapsed { get => m_Panel.m_RealtimeSecondsElapsed; set => m_Panel.m_RealtimeSecondsElapsed = value; }
-        }
-
-        private class CharcoalAction : LongAction
-        {
-            private CharcoalItem m_Charcoal = null;
-
-            public override string Name => "Charcoal mapping";
-            public override bool FindActive()
-            {
-                CharcoalItem InUse = CharcoalItem.m_CharcoalItemInUseForSurvey;
-                if (!InUse || !InUse.m_IsActive)
-                {
-                    return false;
-                }
-                m_Charcoal = InUse;
-                return true;
-            }
-            public override bool Exists => m_Charcoal;
-            public override float Duration { get => m_Charcoal.m_SurveyRealSeconds; set => m_Charcoal.m_SurveyRealSeconds = value; }
-            public override float Elapsed { get => m_Charcoal.m_TimeSpentSurveying; set => m_Charcoal.m_TimeSpentSurveying = value; }
-        }
-
-        private class RopeAction : LongAction
-        {
-            private RopeAnchorPoint m_Anchor = null;
-
-            public override string Name => "Rope";
-            public override bool FindActive()
-            {
-                Panel_HUD HUD = InterfaceManager.GetPanel<Panel_HUD>();
-                RopeAnchorPoint InUse = HUD && HUD.m_AccelTimePopup ? HUD.m_AccelTimePopup.m_ActiveRopeAnchorPoint : null;
-                if (!InUse || !InUse.m_TimeAccelerated)
-                {
-                    return false;
-                }
-                m_Anchor = InUse;
-                return true;
-            }
-            public override bool Exists => m_Anchor;
-            public override float Duration { get => m_Anchor.m_ProgressBarDurationSeconds; set => m_Anchor.m_ProgressBarDurationSeconds = value; }
-            public override float Elapsed { get => m_Anchor.m_ActionTimerSeconds; set => m_Anchor.m_ActionTimerSeconds = value; }
-        }
-
-        private static readonly LongAction[] s_Actions = new LongAction[]
-        {
-            new ProgressBarAction(),
-            new MillingAction(),
-            new ShelterBuildAction(),
-            new ShelterInteractAction(),
-            new CharcoalAction(),
-            new RopeAction(),
-        };
-
-        private static LongAction s_Current = null;
-        private static float s_OriginalDuration = 0;
-        private static float s_RealSeconds = 0; // At normal speed
-        private static float s_RequestedTotalHours = 0; // What the game wanted to skip
-        private static bool s_Fast = false;
-
-        // In-game hours of the last TimeOfDay.Accelerate since the previous frame, 0 if there was none.
-        private static float s_RequestedHours = 0;
 
         [HarmonyLib.HarmonyPatch(typeof(TimeOfDay), "Accelerate", new System.Type[] { typeof(float), typeof(float), typeof(bool) })]
         private static class TimeOfDay_Accelerate
         {
-            private static void Prefix(float gameTimeHours)
+            private static bool Prefix(TimeOfDay __instance, float realTimeSeconds, float gameTimeHours)
             {
-                s_RequestedHours = gameTimeHours;
+                if (!ModMain.IsMultiplayer() || s_ByPass) { return true; }
+
+                bool Keep = s_KeepHoursFrame == Time.frameCount;
+                s_KeepHoursFrame = -1;
+
+                s_Hours = Mathf.Max(0, gameTimeHours);
+                s_ChargedHours = s_Hours * (Keep ? 1f : c_DurationScale) * Settings.m_Options.m_LongActionCost / 100f;
+                s_RealSeconds = realTimeSeconds;
+                s_ElapsedSeconds = 0;
+
+                __instance.SetDayLengthScale(c_ActionTimeScale); // Starts it, see below
+                SkyCoop.Logger.Log($"Long action: {s_Hours * 60f:0} minutes in {s_RealSeconds:0.0} seconds, costs {s_ChargedHours * 60f:0} minutes");
+                return false;
+            }
+        }
+
+        // The game puts the scale back when an action ends or is paused, and sets ours again when it resumes.
+        [HarmonyLib.HarmonyPatch(typeof(TimeOfDay), "SetDayLengthScale")]
+        private static class TimeOfDay_SetDayLengthScale
+        {
+            private static void Postfix(float scale)
+            {
+                s_Running = ModMain.IsMultiplayer() && Mathf.Approximately(scale, c_ActionTimeScale) && s_RealSeconds > 0;
+            }
+        }
+
+        // The needs all read the time scale themselves. Only they see the skipped time, so that fires, food, weather and
+        // animals stay on the shared clock.
+        [HarmonyLib.HarmonyPatch]
+        private static class Needs_Update
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                yield return HarmonyLib.AccessTools.Method(typeof(Hunger), "Update");
+                yield return HarmonyLib.AccessTools.Method(typeof(Thirst), "Update");
+                yield return HarmonyLib.AccessTools.Method(typeof(Fatigue), "Update");
+                yield return HarmonyLib.AccessTools.Method(typeof(Freezing), "Update");
+                yield return HarmonyLib.AccessTools.Method(typeof(Condition), "Update");
+            }
+
+            private static void Prefix(out float __state)
+            {
+                __state = 0;
+                if (!IsWorking() || s_ChargedHours <= 0) { return; }
+
+                UniStormWeatherSystem Uni = GameManager.GetUniStorm();
+                float Scale = s_RealSeconds / (s_ChargedHours * GetClockScale());
+                if (Scale < Uni.m_DayLengthScale)
+                {
+                    __state = Uni.m_DayLengthScale;
+                    Uni.m_DayLengthScale = Scale;
+                }
+            }
+
+            private static void Postfix(float __state)
+            {
+                if (__state > 0)
+                {
+                    GameManager.GetUniStorm().m_DayLengthScale = __state;
+                }
+            }
+        }
+
+        // Crafting already uses shortened blueprints
+        [HarmonyLib.HarmonyPatch(typeof(Panel_Crafting), "CraftingStart")]
+        private static class Panel_Crafting_CraftingStart
+        {
+            private static void Prefix()
+            {
+                KeepHours();
+            }
+        }
+
+        // More hours of fishing catch more fish, so they have to cost more as well
+        [HarmonyLib.HarmonyPatch(typeof(IceFishingHole), "StartActiveFishing")]
+        private static class IceFishingHole_StartActiveFishing
+        {
+            private static void Prefix()
+            {
+                KeepHours();
             }
         }
 
@@ -190,103 +174,37 @@ namespace SkyCoopClient
             }
         }
 
-        // How many in-game minutes of a progress bar are squeezed into one minute on the clock.
-        public static float GetProgressBarCompression()
-        {
-            if (!(s_Current is ProgressBarAction) || s_RealSeconds <= 0) { return 1f; }
-
-            return Mathf.Max(1f, s_RequestedTotalHours * 3600f / (s_RealSeconds * c_NormalTimeScale));
-        }
-
-        public static bool IsWorking()
-        {
-            return s_Current != null && s_Current.Exists && s_RealSeconds >= c_MinRealSecondsToShare && !s_Current.IsPaused;
-        }
-
         public static void LateUpdate()
         {
-            float RequestedHours = s_RequestedHours;
-            s_RequestedHours = 0;
+            if (!s_Running) { return; }
 
-            if (!ModMain.IsMultiplayer())
+            if (!ModMain.IsMultiplayer() || !GameManager.m_TimeOfDay)
             {
-                Finish();
+                Stop();
                 return;
             }
 
-            if (s_Current != null && (!s_Current.Exists || !s_Current.FindActive()))
-            {
-                Finish();
-            }
+            s_ElapsedSeconds += Time.deltaTime;
 
-            // The game has just started an action in this frame
-            if (RequestedHours > 0)
+            // The object doing the action can be gone, for example after a scene change. The HUD would keep showing its
+            // time popup, with a Cancel button that no longer belongs to anything.
+            if (s_ElapsedSeconds > s_RealSeconds + c_LeftBehindSeconds)
             {
-                foreach (LongAction Action in s_Actions)
-                {
-                    // Something else may speed up time during an action, a new one always begins at 0
-                    if (Action.FindActive() && Action.Elapsed <= c_NewActionSeconds)
-                    {
-                        Finish();
-                        Start(Action, RequestedHours);
-                        break;
-                    }
-                }
-            }
-
-            if (s_Current == null || s_Current.IsPaused)
-            {
-                return;
-            }
-
-            bool Fast = SleepHook.s_LastEveryoneIsSleeping && PlayersManager.m_LocalPlayerData.m_LastSentWorking && IsWorking();
-            if (Fast != s_Fast)
-            {
-                SetSpeed(Fast);
+                SkyCoop.Logger.Log("Long action never ended, time scale restored");
+                Stop();
             }
         }
 
-        private static void Start(LongAction Action, float Hours)
+        // For an action that is gone without putting the scale back.
+        public static void Stop()
         {
-            s_Current = Action;
-            s_OriginalDuration = Action.Duration;
-            s_RequestedTotalHours = Hours;
-            // Never shorter than the original, that would slow the clock down
-            s_RealSeconds = Mathf.Max(Hours * 3600f * c_DurationScale / c_NormalTimeScale, s_OriginalDuration);
-            SetSpeed(false);
-        }
+            if (!s_Running) { return; }
 
-        private static void Finish()
-        {
-            if (s_Current != null && s_Current.RestoreDuration && s_Current.Exists)
+            s_Running = false;
+            if (GameManager.m_TimeOfDay)
             {
-                s_Current.Duration = s_OriginalDuration;
+                GameManager.m_TimeOfDay.SetDayLengthScale(1f);
             }
-            s_Current = null;
-            s_Fast = false;
-        }
-
-        private static void SetSpeed(bool Fast)
-        {
-            s_Fast = Fast;
-
-            float Progress = s_Current.Duration > 0 ? Mathf.Clamp01(s_Current.Elapsed / s_Current.Duration) : 0;
-            float RealSeconds = Fast ? s_RealSeconds / DataStr.c_SpeedUpTimeScale : s_RealSeconds * c_ClockMargin;
-
-            s_Current.Duration = RealSeconds;
-            s_Current.Elapsed = RealSeconds * Progress;
-
-            if (Fast)
-            {
-                GameManager.GetTimeOfDayComponent().Accelerate(DataStr.c_SpeedUpRealSecondsDuration, DataStr.c_SpeedUpHours, false);
-            }
-            else
-            {
-                GameManager.GetTimeOfDayComponent().Accelerate(RealSeconds, s_RealSeconds * c_NormalTimeScale / 3600f, false);
-            }
-            s_RequestedHours = 0;
-            s_Current.OnClockChanged();
-            SkyCoop.Logger.Log($"{s_Current.Name} {(Fast ? "speedup" : "at normal speed")}, {s_RealSeconds:0} real seconds in total");
         }
     }
 }

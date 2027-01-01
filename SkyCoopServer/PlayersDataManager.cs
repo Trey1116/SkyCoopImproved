@@ -295,7 +295,6 @@ namespace SkyCoopServer
                 Player.m_Scene = Scene;
                 Player.m_InteractionGUID = "";
                 SetPlayerCarSeatGUID(Player, "");
-                Player.m_IsWorking = false;
 
                 if (Broadcast)
                 {

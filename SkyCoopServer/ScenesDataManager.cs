@@ -881,6 +881,40 @@ namespace SkyCoopServer
             }
         }
 
+        public void CookGear(SceneData Data, string GearGUID, float Hours)
+        {
+            GearDataContainer GearData = null;
+
+            if (Data.m_Gears.TryGetValue(GearGUID, out GearData))
+            {
+                GearData.m_Visual.AddCookingHours(Hours);
+                //Logger.Log(ConsoleColor.Green, $"{GearData.m_Visual.m_GearName} {GearData.m_Visual.m_CookingResult} {GearData.m_Visual.m_BeingCookedTime}");
+
+                bool SendProgress = true;
+
+                if (GearData.m_Visual.m_CookingResult == "BadWater")
+                {
+                    float TimeToCook = (37.5f / 60f) * GearData.m_Visual.m_Volume;
+
+                    if (GearData.m_Visual.m_BeingCookedTime > TimeToCook)
+                    {
+                        float Overcooked = GearData.m_Visual.m_BeingCookedTime - TimeToCook;
+
+                        GearData.m_Visual.m_CookingResult = "GoodWater";
+
+                        GearData.m_Visual.m_BeingCookedTime = Overcooked;
+                        ServerSend.SendGearVisual(GearData.m_Visual, Data.m_SceneName, m_ServerInstance);
+                        SendProgress = false;
+                    }
+                }
+
+                if (SendProgress)
+                {
+                    ServerSend.SendGearCookingUpdate(GearGUID, GearData.m_Visual.m_BeingCookedTime, Data.m_SceneName, m_ServerInstance);
+                }
+            }
+        }
+
         public void UpdateEverySecond()
         {
             List<NetPeer> peers = new List<NetPeer>();
@@ -936,36 +970,7 @@ namespace SkyCoopServer
                             {
                                 if (!string.IsNullOrEmpty(Slot.m_GearGUID))
                                 {
-                                    GearDataContainer GearData = null;
-
-                                    if (Data.m_Gears.TryGetValue(Slot.m_GearGUID, out GearData))
-                                    {
-                                        GearData.m_Visual.AddCookingHours(ElapseHoursWithFireActive);
-                                        //Logger.Log(ConsoleColor.Green, $"{GearData.m_Visual.m_GearName} {GearData.m_Visual.m_CookingResult} {GearData.m_Visual.m_BeingCookedTime}");
-
-                                        bool SendProgress = true;
-
-                                        if (GearData.m_Visual.m_CookingResult == "BadWater")
-                                        {
-                                            float TimeToCook = (37.5f / 60f) * GearData.m_Visual.m_Volume;
-
-                                            if (GearData.m_Visual.m_BeingCookedTime > TimeToCook)
-                                            {
-                                                float Overcooked = GearData.m_Visual.m_BeingCookedTime - TimeToCook;
-
-                                                GearData.m_Visual.m_CookingResult = "GoodWater";
-
-                                                GearData.m_Visual.m_BeingCookedTime = Overcooked;
-                                                ServerSend.SendGearVisual(GearData.m_Visual, Data.m_SceneName, m_ServerInstance);
-                                                SendProgress = false;
-                                            }
-                                        }
-
-                                        if (SendProgress)
-                                        {
-                                            ServerSend.SendGearCookingUpdate(Slot.m_GearGUID, GearData.m_Visual.m_BeingCookedTime, Data.m_SceneName, m_ServerInstance);
-                                        }
-                                    }
+                                    CookGear(Data, Slot.m_GearGUID, ElapseHoursWithFireActive);
                                 }
                             }
                         }

@@ -1,47 +1,40 @@
 using Il2Cpp;
 using SkyCoop;
-using SkyCoopServer;
 using UnityEngine;
 
 namespace SkyCoopClient
 {
-    // Cutting up a carcass skips time in the original game. The server owns the clock here, so do it the same way
-    // as breaking down and crafting: a fifth of the in-game time, in real time, faster once everyone is busy.
+    // Cutting up a carcass costs a fifth of its original time, like the other long actions. See LongActionHook.
     public static class BodyHarvestHook
     {
-        private const float c_DurationScale = 0.2f;
-        private const float c_NormalTimeScale = 12f; // In-game seconds per real second
-        private static float s_LastDurationMinutes = 0;
-
-        private static float GetRealSeconds()
-        {
-            return s_LastDurationMinutes * 60f / c_NormalTimeScale;
-        }
+        // Part of the progress bar after which the tool breaks
+        private static float s_ToolBreaksAt = float.PositiveInfinity;
 
         // Called by both harvesting and quartering. Skill progress uses the original duration, it is stored before this.
         [HarmonyLib.HarmonyPatch(typeof(Panel_BodyHarvest), "AccelerateTimeOfDay")]
         private static class Panel_BodyHarvest_AccelerateTimeOfDay
         {
-            private static void Prefix(Panel_BodyHarvest __instance, ref int minutes)
+            private static void Prefix(ref int minutes)
             {
                 if (!ModMain.IsMultiplayer()) { return; }
 
-                minutes = Mathf.Max(1, Mathf.RoundToInt(minutes * c_DurationScale));
-                s_LastDurationMinutes = minutes;
-                __instance.m_TotalHarvestTimeSeconds = GetRealSeconds() * 1.003f;
+                minutes = Mathf.Max(1, Mathf.RoundToInt(minutes * LongActionHook.c_DurationScale));
+                LongActionHook.KeepHours();
             }
         }
 
-        // Picks the in-game time when the tool breaks, based on the original duration
+        // The game picks a time on the clock when the tool breaks, but the clock doesn't move for this action.
         [HarmonyLib.HarmonyPatch(typeof(Panel_BodyHarvest), "DetermineTimeForToolBreak")]
         private static class Panel_BodyHarvest_DetermineTimeForToolBreak
         {
-            private static void Postfix(Panel_BodyHarvest __instance)
+            private static void Postfix(Panel_BodyHarvest __instance, int duration)
             {
+                s_ToolBreaksAt = float.PositiveInfinity;
                 if (!ModMain.IsMultiplayer() || float.IsInfinity(__instance.m_TimeForToolToBreak)) { return; }
 
                 float Now = GameManager.GetUniStorm().m_ElapsedHours + GameManager.GetUniStorm().m_ElapsedHoursAccumulator;
-                __instance.m_TimeForToolToBreak = Now + (__instance.m_TimeForToolToBreak - Now) * c_DurationScale;
+                s_ToolBreaksAt = Mathf.Clamp01((__instance.m_TimeForToolToBreak - Now) * 60f / Mathf.Max(1, duration));
+                __instance.m_TimeForToolToBreak = float.PositiveInfinity;
             }
         }
 
@@ -54,8 +47,8 @@ namespace SkyCoopClient
                 __state = (__instance.m_HarvestTimeMinutes, __instance.m_MaxTimeHours);
                 if (!ModMain.IsMultiplayer()) { return; }
 
-                __instance.m_HarvestTimeMinutes *= c_DurationScale;
-                __instance.m_MaxTimeHours *= c_DurationScale;
+                __instance.m_HarvestTimeMinutes *= LongActionHook.c_DurationScale;
+                __instance.m_MaxTimeHours *= LongActionHook.c_DurationScale;
             }
 
             private static void Postfix(Panel_BodyHarvest __instance, (float, float) __state)
@@ -65,43 +58,21 @@ namespace SkyCoopClient
             }
         }
 
-        private static void SetDuration(Panel_BodyHarvest Panel, float RealSeconds)
+        public static void LateUpdate()
         {
-            float Progress = Mathf.Clamp01(Panel.m_HarvestTimeSeconds / Panel.m_TotalHarvestTimeSeconds);
+            if (float.IsInfinity(s_ToolBreaksAt)) { return; }
 
-            Panel.m_TotalHarvestTimeSeconds = RealSeconds;
-            Panel.m_HarvestTimeSeconds = RealSeconds * Progress;
-        }
-
-        public static void SpeedUp()
-        {
             Panel_BodyHarvest Panel = InterfaceManager.GetPanel<Panel_BodyHarvest>();
-            if (Panel && Panel.IsAcceleratingTime())
+            if (!Panel || !Panel.IsAcceleratingTime())
             {
-                float RealSeconds = GetRealSeconds() / DataStr.c_SpeedUpTimeScale;
-
-                if (Panel.m_TotalHarvestTimeSeconds != RealSeconds)
-                {
-                    SetDuration(Panel, RealSeconds);
-                    GameManager.GetTimeOfDayComponent().Accelerate(DataStr.c_SpeedUpRealSecondsDuration, DataStr.c_SpeedUpHours, false);
-                    SkyCoop.Logger.Log("Carcass harvesting speedup");
-                }
+                s_ToolBreaksAt = float.PositiveInfinity;
+                return;
             }
-        }
 
-        public static void SlowDown()
-        {
-            Panel_BodyHarvest Panel = InterfaceManager.GetPanel<Panel_BodyHarvest>();
-            if (Panel && Panel.IsAcceleratingTime())
+            if (Panel.m_HarvestTimeSeconds >= s_ToolBreaksAt * Panel.m_TotalHarvestTimeSeconds)
             {
-                float RealSeconds = GetRealSeconds() * 1.003f;
-
-                if (Panel.m_TotalHarvestTimeSeconds != RealSeconds)
-                {
-                    SetDuration(Panel, RealSeconds);
-                    GameManager.GetTimeOfDayComponent().Accelerate(RealSeconds, s_LastDurationMinutes / 60f, false);
-                    SkyCoop.Logger.Log("Carcass harvesting slowdown");
-                }
+                s_ToolBreaksAt = float.PositiveInfinity;
+                Panel.m_TimeForToolToBreak = 0; // Long ago, so the game breaks it in the next frame
             }
         }
     }

@@ -149,6 +149,7 @@ namespace SkyCoop
 
             SleepHook.LateUpdate();
             LongActionHook.LateUpdate();
+            BodyHarvestHook.LateUpdate();
             IceFishingHook.LateUpdate();
         }
 

@@ -111,10 +111,10 @@ namespace SkyCoopServer
             { (int)Packet.Type.ClientGearSetRecipe, ServerHandle.ClientGearSetRecipe },
             { (int)Packet.Type.ClientHarvest, ServerHandle.ClientHarvest },
             { (int)Packet.Type.ClientBreakDown, ServerHandle.ClientBreakDown },
-            { (int)Packet.Type.ClientIsWorking, ServerHandle.ClientIsWorking },
             { (int)Packet.Type.ClientWaterSourceInteraction, ServerHandle.ClientWaterSourceInteraction },
             { (int)Packet.Type.ClientWaterSourceTakeWater, ServerHandle.ClientWaterSourceTakeWater },
             { (int)Packet.Type.ClientIceHoleState, IceFishingSync.HandleState },
+            { (int)Packet.Type.ClientCookingSkip, CookingSkipSync.HandleSkip },
             { (int)Packet.Type.ClientAnimalControlReply, ServerHandle.ClientAnimalControlReply },
             { (int)Packet.Type.ClientCheatSpawnAnimal, ServerHandle.ClientCheatSpawnAnimal },
             { (int)Packet.Type.ClientAnimalDamage, ServerHandle.ClientAnimalDamage },
@@ -513,7 +513,6 @@ namespace SkyCoopServer
 
                                 PlayerData.SetGameplayState(GamePlayState.Unassigned, this);
 
-                                PlayerData.m_IsWorking = false;
                                 m_PlayersData.PlayerChangeScene(Peer.Id, "");
                                 m_PlayersData.SetPlayerCarSeatGUID(Peer.Id, "");
                                 m_PlayersData.SetPlayerInteractionGUID(Peer.Id, "");
@@ -551,7 +550,6 @@ namespace SkyCoopServer
                                 {
                                     ServerSend.SendLeaders(Peer, Leaders, SceneData.m_VictoryPoint.m_Position, SceneData.m_VictoryPoint.m_Rotation, SquadName, this);
                                 }
-                                PlayerData.m_IsWorking = false;
                                 m_PlayersData.PlayerChangeScene(Peer.Id, "");
                                 m_PlayersData.SetPlayerCarSeatGUID(Peer.Id, "");
                                 m_PlayersData.SetPlayerInteractionGUID(Peer.Id, "");

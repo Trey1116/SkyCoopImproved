@@ -289,7 +289,7 @@ namespace SkyCoopClient
             {
                 if (!ModMain.IsMultiplayer() || __instance.m_State != FishingState.ActiveFishing) { return; }
 
-                timePassedInMinutes *= LongActionHook.GetProgressBarCompression();
+                timePassedInMinutes *= LongActionHook.GetCompression();
             }
         }
 

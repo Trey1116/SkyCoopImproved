@@ -541,7 +541,6 @@ namespace SkyCoopServer
 
             public GamePlayState m_GamePlayState = GamePlayState.Unassigned;
 
-            public bool m_IsWorking = false;
 
             // True from the moment a living player starts loading another scene until the server gives them a new state.
             public bool m_IsChangingScene = false;

@@ -785,12 +785,6 @@ namespace SkyCoopClient
                     {
                         GameManager.m_Rest.RestoreTimeOfDay();
                     }
-                    if (PlayersManager.m_LocalPlayerData.m_LastSentWorking)
-                    {
-                        BreakDownHook.SlowDown();
-                        BodyHarvestHook.SlowDown();
-                        CraftingHook.SlowDown();
-                    }
 
                     if (GameManager.m_Rest.IsSleeping())
                     {
@@ -846,7 +840,7 @@ namespace SkyCoopClient
                     {
                         if (!GameManager.m_Rest.m_TimeAccelerated)
                         {
-                            GameManager.m_Rest.AccelerateTimeOfDay(DataStr.c_SpeedUpHoursMinutes, DataStr.c_SpeedUpRealSecondsDuration, false);
+                            LongActionHook.AccelerateSharedTime(GameManager.m_Rest, DataStr.c_SpeedUpHoursMinutes, DataStr.c_SpeedUpRealSecondsDuration);
                             Panel_HUD Panel = InterfaceManager.GetPanel<Panel_HUD>();
 
                             if (Panel)
@@ -871,7 +865,7 @@ namespace SkyCoopClient
                     {
                         if (!GameManager.m_Rest.m_TimeAccelerated)
                         {
-                            GameManager.m_Rest.AccelerateTimeOfDay(DataStr.c_SpeedUpHoursMinutes, DataStr.c_SpeedUpRealSecondsDuration, false);
+                            LongActionHook.AccelerateSharedTime(GameManager.m_Rest, DataStr.c_SpeedUpHoursMinutes, DataStr.c_SpeedUpRealSecondsDuration);
 
                             Panel_HUD Panel = InterfaceManager.GetPanel<Panel_HUD>();
 
@@ -893,13 +887,6 @@ namespace SkyCoopClient
                                 }
                             }
                         }
-                    }
-
-                    if (PlayersManager.m_LocalPlayerData.m_LastSentWorking)
-                    {
-                        BreakDownHook.SpeedUp();
-                        BodyHarvestHook.SpeedUp();
-                        CraftingHook.SpeedUp();
                     }
                 }
             }

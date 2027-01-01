@@ -54,7 +54,6 @@ namespace SkyCoop
 
             public int m_BloodLosses = 0;
 
-            public bool m_LastSentWorking = false;
         }
 
         public static Comps.NetworkPlayer ApplyPlayer(GameObject PlayerObj, int PlayerID)
@@ -449,20 +448,6 @@ namespace SkyCoop
                             {
                                 m_LocalPlayerData.m_BloodLosses = GameManager.GetBloodLossComponent().m_CausesLocIDs.Count;
                                 ClientSend.SendBloodLosses(m_LocalPlayerData.m_BloodLosses);
-                            }
-                            bool CurrentlyWorking = IsCurrentWorking();
-                            if(m_LocalPlayerData.m_LastSentWorking != CurrentlyWorking)
-                            {
-                                m_LocalPlayerData.m_LastSentWorking = CurrentlyWorking;
-                                ClientSend.SendIsWorking(CurrentlyWorking);
-
-                                if (!CurrentlyWorking)
-                                {
-                                    if (GameManager.m_Rest && !GameManager.m_Rest.IsSleeping())
-                                    {
-                                        SleepHook.SetEveryoneIsSleeping(false);
-                                    }
-                                }
                             }
                         }
                     }
