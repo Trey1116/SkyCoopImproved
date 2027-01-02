@@ -373,7 +373,7 @@ namespace SkyCoop
                 m_AppliedSource = Source;
                 m_Light.type = Source.type;
                 m_Light.color = Source.color;
-                m_Light.intensity = Source.intensity;
+                m_Light.intensity = Mathf.Max(Source.intensity, 5); // The game's low beam is 1, which others could hardly see in a dark room. High is 23.
                 m_Light.range = Source.range;
                 m_Light.spotAngle = Source.spotAngle;
                 m_Light.cookie = Source.cookie;
