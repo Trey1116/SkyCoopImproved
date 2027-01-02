@@ -41,6 +41,8 @@ namespace SkyCoopGameTest
         private static IceHoleState s_FriendSawHole = null;
 
         private static string s_Scene = "CampOffice";
+        private static string s_Weather = ""; // A WeatherManager.WeatherType to start with, or whatever the server picks
+        private static float s_SkipHours = 0; // The server starts at noon
         private static readonly HashSet<string> s_Parts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         private static void Write(string Line)
@@ -68,6 +70,8 @@ namespace SkyCoopGameTest
             string[] Wanted = File.ReadAllLines(Path.Combine(s_Folder, "run.txt"));
             if (Wanted.Length > 0 && Wanted[0].Trim() != "") { s_Scene = Wanted[0].Trim(); }
             if (Wanted.Length > 1) { foreach (string Part in Wanted[1].Split(',')) { if (Part.Trim() != "") { s_Parts.Add(Part.Trim()); } } }
+            if (Wanted.Length > 2) { s_Weather = Wanted[2].Trim(); }
+            if (Wanted.Length > 3) { float.TryParse(Wanted[3].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out s_SkipHours); }
             File.Delete(Path.Combine(s_Folder, "run.txt")); // One run only
             s_StartedAt = Time.realtimeSinceStartup;
             Application.runInBackground = true;
@@ -286,14 +290,40 @@ namespace SkyCoopGameTest
                 ("Cooking", Cook, 150),
                 ("Sleeping", Sleep, 150),
                 ("Snow shelter", Shelter, 150),
+                ("Weather", WatchWeather, 150),
                 ("Ice fishing", Fishing, 300),
                 ("Cougars", Cougars, 420),
             })
             {
-                bool Outside = Part == Fishing || Part == Cougars;
+                bool Outside = Part == Fishing || Part == Cougars || Part == WatchWeather;
                 if (s_Parts.Count > 0 ? s_Parts.Contains(Name) : !Outside) { yield return Run(Name, Part, Limit); }
             }
             Quit();
+        }
+
+        // ---- Weather ----
+        private static int WeatherErrors()
+        {
+            using FileStream Log = new FileStream(Application.consoleLogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using StreamReader Reader = new StreamReader(Log);
+            int Count = 0;
+            while (Reader.ReadLine() is string Line) { if (Line.Contains("WeatherSetData.ForceStep")) { Count++; } }
+            return Count;
+        }
+
+        private static IEnumerator WatchWeather()
+        {
+            Write($"  {WeatherErrors()} ForceStep errors while loading");
+            for (int i = 0; i <= 6; i++)
+            {
+                if (i > 0) { yield return new WaitForSecondsRealtime(10); }
+                WeatherSetData Set = GameManager.GetWeatherTransitionComponent().m_CurrentWeatherSet;
+                UniStormWeatherSystem Uni = GameManager.GetUniStorm();
+                Write($"  region {(Uni.m_CurrentRegion ? Uni.m_CurrentRegion.name : "unknown")}, hour {N(ModMain.Server.m_Timeline.m_TODInHours)}, server {ModMain.Server.m_Weather.m_CurrentWeatherSetType}, game {(Set ? Set.m_CharacterizingType.ToString() : "nothing")}, {WeatherErrors()} ForceStep errors, frame {Time.frameCount}");
+                if (i == 0 || i == 6) { Shot("weather-" + i); }
+            }
+            int Errors = WeatherErrors();
+            Check(Errors == 0, $"no ForceStep errors ({Errors})");
         }
 
         // ---- World ----
@@ -340,6 +370,14 @@ namespace SkyCoopGameTest
             ModMain.Server.StartServer();
             Write("The server runs");
             yield return new WaitForSecondsRealtime(1);
+            if (s_SkipHours > 0) { ModMain.Server.m_Timeline.SkipHours(s_SkipHours); }
+            if (s_Weather != "")
+            {
+                // Before joining, so that the world already loads in this weather
+                yield return Until(() => ModMain.Server.m_Weather.m_Config != null, 10, "the server's weather settings");
+                ModMain.Server.m_Weather.SetNewWeatherSet(Enum.Parse<WeatherManager.WeatherType>(s_Weather));
+                Check(ModMain.Server.m_Weather.m_CurrentWeatherSetType.ToString() == s_Weather, $"the server starts with {s_Weather}");
+            }
             ModMain.Client.ConnectToServer("localhost");
 
             yield return Until(() => ModMain.IsGameplayScene() && Me() != null && Me().m_GamePlayState == DataStr.PlayerData.GamePlayState.Alive && GameManager.GetPlayerManagerComponent(), 140, "the world");
