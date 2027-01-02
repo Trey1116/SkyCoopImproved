@@ -5,13 +5,14 @@ using UnityEngine;
 
 namespace SkyCoop
 {
-    // Light for the copies of lamps, torches, flares and matches that other players hold or that lie in the world.
+    // Light for the copies of lamps, torches, flares, matches and flashlights that other players hold or that lie in the world.
     // Those copies have no GearItem (and lamps lose KeroseneLampItem too), so the game never lights them by itself.
     public static class GearLights
     {
         public const int Unlit = 0;
         public const int Lit = 1;
         public const int Spent = 2;
+        public const int LitHigh = 3; // Only flashlights, their high beam.
 
         // Same meaning as the Style value of dropped torches and flares.
         public static int GetState(GearItem Gear)
@@ -55,6 +56,23 @@ namespace SkyCoop
             {
                 return Gear.m_MatchesItem.IsBurning() ? Lit : Unlit;
             }
+            if (Gear.m_FlashlightItem)
+            {
+                FlashlightItem.State State = Gear.m_FlashlightItem.m_State;
+                if (State == FlashlightItem.State.Paused) // Hidden for a moment, it goes back to what it was.
+                {
+                    State = Gear.m_FlashlightItem.m_PreviousState;
+                }
+                switch (State)
+                {
+                    case FlashlightItem.State.Low:
+                        return Lit;
+                    case FlashlightItem.State.High:
+                        return LitHigh;
+                    default:
+                        return Unlit;
+                }
+            }
             return Unlit;
         }
 
@@ -96,6 +114,23 @@ namespace SkyCoop
                 // A missing light is better than a player or an item that doesn't show up.
                 Logger.Log(ConsoleColor.Red, $"Can't add light to {GearName}: {e}");
                 return null;
+            }
+        }
+
+        // The same for a flashlight in a player's hand. It has a beam, so it also has to point somewhere.
+        public static void AttachFlashlight(GameObject Obj, string GearName, Comps.NetworkPlayer Player)
+        {
+            try
+            {
+                FlashlightItem Item = Obj.GetComponent<FlashlightItem>();
+                if (Item)
+                {
+                    Obj.AddComponent<Comps.RemoteFlashlight>().Setup(Player, Item, AssetManager.GetAssetFromGame<GameObject>(GearName));
+                }
+            }
+            catch (Exception e)
+            {
+                Logger.Log(ConsoleColor.Red, $"Can't set up {GearName}: {e}");
             }
         }
 

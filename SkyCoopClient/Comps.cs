@@ -59,6 +59,7 @@ namespace SkyCoop
             ClassInjector.RegisterTypeInIl2Cpp<CookingSlotVisual>();
             ClassInjector.RegisterTypeInIl2Cpp<BaseAiHook>();
             ClassInjector.RegisterTypeInIl2Cpp<RemoteGearLight>();
+            ClassInjector.RegisterTypeInIl2Cpp<RemoteFlashlight>();
         }
 
         public class UiButtonPressHook : MonoBehaviour
@@ -227,6 +228,227 @@ namespace SkyCoop
                     Vector3 Offset = m_Dropped ? Vector3.up * 0.15f : Vector3.zero;
                     m_Light.transform.position = transform.TransformPoint(m_LocalPosition) + Offset;
                     m_Light.intensity = m_BaseIntensity * (0.92f + (0.08f * Mathf.PerlinNoise(Time.time * 4, 0)));
+                }
+
+                if (m_Light.enabled != Lit)
+                {
+                    m_Light.enabled = Lit;
+                }
+            }
+        }
+        // A flashlight in another player's hand. It always points where that player looks, whatever the hand animation does.
+        public class RemoteFlashlight : MonoBehaviour
+        {
+            public RemoteFlashlight(IntPtr ptr) : base(ptr) { }
+            public int m_State = GearLights.Unlit;
+
+            private static readonly Vector3 s_Palm = new Vector3(0.01f, 0.08f, -0.05f); // In the right hand, where the other items sit
+            private NetworkPlayer m_Player = null;
+            private Light m_Light = null;
+            private readonly Light[] m_Sources = new Light[4]; // Indoor low, outdoor low, indoor high, outdoor high
+            private Light m_AppliedSource = null;
+            private readonly List<Light> m_GameLights = new List<Light>();
+            private GameObject m_FxLow = null;
+            private GameObject m_FxHigh = null;
+            private Vector3 m_Grip = Vector3.zero;
+            private Quaternion m_BeamToForward = Quaternion.identity;
+            private Quaternion m_Aim = Quaternion.identity;
+            private int m_LastFrame = -2;
+
+            [HideFromIl2Cpp]
+            public void Setup(NetworkPlayer Player, FlashlightItem Item, GameObject Prefab)
+            {
+                m_Player = Player;
+
+                // The lights are read from the prefab, because the game changes them on the copy as soon as it's created.
+                FlashlightItem Source = Prefab.GetComponent<FlashlightItem>();
+                m_Sources[0] = Source.m_LightIndoor;
+                m_Sources[1] = Source.m_LightOutdoor;
+                m_Sources[2] = Source.m_LightIndoorHigh;
+                m_Sources[3] = Source.m_LightOutdoorHigh;
+
+                m_FxLow = GetOwnChild(Item.m_FxObjectLow);
+                m_FxHigh = GetOwnChild(Item.m_FxObjectHigh);
+                foreach (Light GameLight in GetComponentsInChildren<Light>(true))
+                {
+                    m_GameLights.Add(GameLight);
+                }
+
+                // Only the flashlight of the player who holds it may power things around during an aurora.
+                if (Item.m_AuroraField && GetOwnChild(Item.m_AuroraField.gameObject))
+                {
+                    UnityEngine.Object.Destroy(Item.m_AuroraField);
+                }
+
+                Light AnyLight = null;
+                foreach (Light Candidate in m_Sources)
+                {
+                    if (Candidate)
+                    {
+                        AnyLight = Candidate;
+                        break;
+                    }
+                }
+
+                FindShape(Prefab.transform, AnyLight, out Vector3 Beam, out Vector3 Bulb);
+                m_BeamToForward = Quaternion.Inverse(Quaternion.FromToRotation(Vector3.forward, Beam));
+
+                GameObject LightObj = new GameObject("RemoteFlashlight");
+                LightObj.transform.SetParent(transform, false);
+                LightObj.transform.localPosition = Bulb;
+                LightObj.transform.localRotation = Quaternion.FromToRotation(Vector3.forward, Beam);
+                m_Light = LightObj.AddComponent<Light>();
+                m_Light.enabled = false;
+            }
+
+            [HideFromIl2Cpp]
+            private GameObject GetOwnChild(GameObject Obj)
+            {
+                return Obj && Obj != gameObject && Obj.transform.IsChildOf(transform) ? Obj : null;
+            }
+
+            // Which way the model points, where the light comes out and where to hold it, all in the space of the model.
+            [HideFromIl2Cpp]
+            private void FindShape(Transform Root, Light Source, out Vector3 Beam, out Vector3 Bulb)
+            {
+                bool Found = false;
+                Bounds Shape = new Bounds(Vector3.zero, Vector3.zero);
+                foreach (MeshFilter Filter in Root.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    Transform Part = Filter.transform;
+                    // Skips the glow of the lens and of the beam
+                    Component PartLight = Part.GetComponentInParent(Il2CppInterop.Runtime.Il2CppType.Of<Light>(), true); // The generic version throws in this game
+                    if (!Filter.sharedMesh || (PartLight && PartLight.transform != Root))
+                    {
+                        continue;
+                    }
+                    FlashlightItem Item = Root.GetComponent<FlashlightItem>();
+                    if ((Item.m_FxObjectLow && Part.IsChildOf(Item.m_FxObjectLow.transform)) || (Item.m_FxObjectHigh && Part.IsChildOf(Item.m_FxObjectHigh.transform)))
+                    {
+                        continue;
+                    }
+
+                    Bounds Mesh = Filter.sharedMesh.bounds;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        Vector3 Side = new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1);
+                        Vector3 Corner = Root.InverseTransformPoint(Part.TransformPoint(Mesh.center + Vector3.Scale(Mesh.extents, Side)));
+                        if (Found)
+                        {
+                            Shape.Encapsulate(Corner);
+                        }
+                        else
+                        {
+                            Shape = new Bounds(Corner, Vector3.zero);
+                            Found = true;
+                        }
+                    }
+                }
+
+                Vector3 LightAt = Source ? Root.InverseTransformPoint(Source.transform.position) : Shape.center;
+                if (Source && Source.type == LightType.Spot)
+                {
+                    Beam = Root.InverseTransformDirection(Source.transform.forward).normalized;
+                }
+                else
+                {
+                    // Along its longest side, towards the light
+                    Vector3 Size = Shape.size;
+                    Beam = Size.x > Size.y && Size.x > Size.z ? Vector3.right : Size.y > Size.z ? Vector3.up : Vector3.forward;
+                    if (Vector3.Dot(LightAt - Shape.center, Beam) < 0)
+                    {
+                        Beam = -Beam;
+                    }
+                }
+
+                float HalfLength = Mathf.Abs(Beam.x) * Shape.extents.x + Mathf.Abs(Beam.y) * Shape.extents.y + Mathf.Abs(Beam.z) * Shape.extents.z;
+                m_Grip = Shape.center - Beam * (HalfLength * 0.3f);
+                // At the front end, so that the flashlight and the hand don't block their own light
+                Bulb = Found ? Shape.center + Beam * (HalfLength + 0.02f) : LightAt;
+            }
+
+            [HideFromIl2Cpp]
+            private void ApplySource(Light Source)
+            {
+                m_AppliedSource = Source;
+                m_Light.type = Source.type;
+                m_Light.color = Source.color;
+                m_Light.intensity = Mathf.Max(Source.intensity, 5); // The game's low beam is 1, which others could hardly see in a dark room. High is 23.
+                m_Light.range = Source.range;
+                m_Light.spotAngle = Source.spotAngle;
+                m_Light.cookie = Source.cookie;
+                m_Light.cookieSize = Source.cookieSize;
+                m_Light.cullingMask = Source.cullingMask;
+                m_Light.shadows = Source.shadows;
+                m_Light.shadowStrength = Source.shadowStrength;
+                m_Light.shadowBias = Source.shadowBias;
+                m_Light.shadowNormalBias = Source.shadowNormalBias;
+                m_Light.shadowNearPlane = Source.shadowNearPlane;
+                m_Light.renderMode = Source.renderMode;
+            }
+
+            [HideFromIl2Cpp]
+            private static void Show(GameObject Obj, bool Visible)
+            {
+                if (Obj && Obj.activeSelf != Visible)
+                {
+                    Obj.SetActive(Visible);
+                }
+            }
+
+            private void Point()
+            {
+                Transform Hand = transform.parent;
+                if (!m_Player || !Hand)
+                {
+                    return;
+                }
+
+                bool CanLook = m_Player.m_Action != NetworkPlayer.Actions.Knocked && m_Player.m_Action != NetworkPlayer.Actions.Death && m_Player.m_Action != NetworkPlayer.Actions.Sleep;
+                Quaternion Target = m_Player.transform.rotation * Quaternion.Euler(CanLook ? m_Player.m_Tilt : 0, 0, 0);
+
+                // Looks arrive in steps, which shows far more in a beam of light than in a body
+                bool JustTakenOut = Time.frameCount - m_LastFrame > 1;
+                m_LastFrame = Time.frameCount;
+                m_Aim = JustTakenOut ? Target : Quaternion.Slerp(m_Aim, Target, 1 - Mathf.Exp(-15 * Time.deltaTime));
+
+                transform.rotation = m_Aim * m_BeamToForward;
+                transform.position += Hand.TransformPoint(s_Palm) - transform.TransformPoint(m_Grip);
+            }
+
+            void LateUpdate()
+            {
+                if (m_Light == null)
+                {
+                    return;
+                }
+
+                Point();
+
+                bool High = m_State == GearLights.LitHigh;
+                bool Lit = High || m_State == GearLights.Lit;
+                Show(m_FxLow, Lit && !High);
+                Show(m_FxHigh, High);
+
+                // Ours replaces them, otherwise it could be twice as bright.
+                foreach (Light GameLight in m_GameLights)
+                {
+                    if (GameLight && GameLight.enabled)
+                    {
+                        GameLight.enabled = false;
+                    }
+                }
+
+                if (Lit)
+                {
+                    Weather Weather = GameManager.GetWeatherComponent();
+                    int Index = (High ? 2 : 0) + (Weather && Weather.IsIndoorEnvironment() ? 0 : 1);
+                    Light Source = m_Sources[Index] ? m_Sources[Index] : m_Sources[Index ^ 1];
+                    if (Source && Source != m_AppliedSource)
+                    {
+                        ApplySource(Source);
+                    }
+                    Lit = Source;
                 }
 
                 if (m_Light.enabled != Lit)
@@ -1591,6 +1813,11 @@ namespace SkyCoop
                         {
                             GearLight.m_State = GearVariant;
                         }
+                        RemoteFlashlight Flashlight = Gear.GetComponent<RemoteFlashlight>();
+                        if (Flashlight)
+                        {
+                            Flashlight.m_State = GearVariant;
+                        }
                     }
                     
                     Gear.gameObject.SetActive(Gear.m_GearName == GearName);
@@ -1797,6 +2024,8 @@ namespace SkyCoop
                 AddPlaceholderHoldingGear(this, "GEAR_BlueFlare", GearHandPose.GenericHold);
                 AddPlaceholderHoldingGear(this, "GEAR_FlareA", GearHandPose.GenericHold);
                 AddPlaceholderHoldingGear(this, "GEAR_Torch", GearHandPose.GenericHold);
+                AddPlaceholderHoldingGear(this, "GEAR_Flashlight", GearHandPose.GenericHold);
+                AddPlaceholderHoldingGear(this, "GEAR_Flashlight_LongLasting", GearHandPose.GenericHold); // DLC
 
                 AddPlaceholderHoldingGear(this, "GEAR_EmergencyStim", new Vector3(0.01f, 0.07f, -0.047f), new Vector3(0, 6, 0), GearHandPose.GenericHold);
 
@@ -2148,6 +2377,7 @@ namespace SkyCoop
                 Gear.m_HandPose = HandPose;
                 Player.m_VisualGears.Add(Gear);
                 GearLights.Attach(Obj, GearName, true);
+                GearLights.AttachFlashlight(Obj, GearName, Player);
             }
 
             public void AddClothingMesh(string GearName)

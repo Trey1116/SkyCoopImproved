@@ -226,6 +226,7 @@ namespace SkyCoopGameTest
             }
 
             yield return Run("Nothing going on", Idle);
+            yield return Run("Flashlight in the friend's hand", Flashlight);
             yield return Run("Reading", Read);
             yield return Run("Cancel reading", CancelRead);
             yield return Run("Taking clothes apart", TakeApart);
@@ -774,6 +775,51 @@ namespace SkyCoopGameTest
                 if (Visual.m_Gear && Visual.m_FireGUID == s_FireGUID && (Result == "" || Visual.m_CookingResult == Result)) { return Visual; }
             }
             return null;
+        }
+
+        // The friend stands in front of the camera, seen from the side, and looks a bit down
+        private static IEnumerator Flashlight()
+        {
+            Comps.NetworkPlayer Friend = PlayersManager.GetPlayer(s_FriendId);
+            Transform Me = GameManager.GetPlayerTransform();
+            Friend.transform.position = Me.position + Me.forward * 1.6f;
+            Friend.transform.rotation = Me.rotation * Quaternion.Euler(0, 90, 0);
+            Friend.m_Tilt = 20;
+            Friend.gameObject.SetActive(true);
+
+            foreach (string Name in new string[] { "GEAR_Flashlight", "GEAR_Flashlight_LongLasting" })
+            {
+                Comps.OtherPlayerGear Gear = null;
+                foreach (Comps.OtherPlayerGear Held in Friend.m_VisualGears) { if (Held.m_GearName == Name) { Gear = Held; } }
+                if (!Gear) { Write($"  {Name} isn't there, needs the DLC?"); continue; }
+
+                foreach (int State in new int[] { GearLights.Unlit, GearLights.Lit, GearLights.LitHigh })
+                {
+                    Friend.SetGear(Name, State);
+                    yield return new WaitForSecondsRealtime(2);
+                    Light Beam = Gear.transform.FindChild("RemoteFlashlight").GetComponent<Light>();
+                    Check(Gear.gameObject.activeInHierarchy, $"{Name} is in the hand");
+                    Check(Beam.enabled == (State != GearLights.Unlit), $"{Name} state {State}, light {Beam.enabled}, {Beam.type}, intensity {N(Beam.intensity)}, range {N(Beam.range)}, angle {N(Beam.spotAngle)}");
+                    float Off = Vector3.Angle(Beam.transform.forward, Friend.transform.rotation * Quaternion.Euler(20, 0, 0) * Vector3.forward);
+                    Check(Off < 3, $"it points {N(Off)} degrees away from where the friend looks");
+                    float FromHand = Vector3.Distance(Beam.transform.position, Gear.transform.parent.position);
+                    Check(FromHand < 0.5f, $"the lens is {N(FromHand)} m from the wrist");
+                    Shot($"flashlight-{Name}-{State}");
+                    yield return new WaitForSecondsRealtime(1);
+                }
+            }
+            Friend.SetGear("", 0);
+            Friend.gameObject.SetActive(false);
+
+            // What the others would be told about a flashlight of ours
+            FlashlightItem Mine = Give("GEAR_Flashlight").m_FlashlightItem;
+            Mine.m_State = FlashlightItem.State.High;
+            Check(GearLights.GetState(Mine.m_GearItem) == GearLights.LitHigh, "a high beam is sent as one");
+            Mine.m_PreviousState = FlashlightItem.State.Low;
+            Mine.m_State = FlashlightItem.State.Paused;
+            Check(GearLights.GetState(Mine.m_GearItem) == GearLights.Lit, "a hidden one is still on");
+            Mine.m_State = FlashlightItem.State.Off;
+            Check(GearLights.GetState(Mine.m_GearItem) == GearLights.Unlit, "one that is off is sent as off");
         }
 
         private static IEnumerator Cook()
