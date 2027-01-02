@@ -2,6 +2,7 @@
 // cost with what they should. Only runs when UserData/GameTest/run.txt exists. All saves go to UserData/GameTest/Saves.
 // First line of run.txt: the scene to start in, CampOffice if empty. Second line: the parts to play, separated by commas,
 // all of them if empty. Fishing and cougars need LakeRegion and only run when they are named.
+// Third line: the weather to start with, such as ElectrostaticFog. Fourth line: hours to skip first, the server starts at noon.
 using Il2Cpp;
 using Il2CppTLD.AI;
 using Il2CppTLD.Gear;
