@@ -24,12 +24,14 @@ namespace SkyCoopServer
         public string m_NextGameModeName = "";
         public List<DataStr.MinimalPlayersAndGameMode> m_AvailableGameModes = new List<DataStr.MinimalPlayersAndGameMode>();
         public bool m_TimePaused = false;
+        private readonly HashSet<NetPeer> m_PeersWithoutBuild = new HashSet<NetPeer>();
 
         // Data Sync Instances
         public PlayersDataManager m_PlayersData;
         public ScenesDataManager m_ScenesData;
         public Timeline m_Timeline;
         public WeatherManager m_Weather;
+        public CougarSync m_Cougars;
 
         public delegate void LogEvent(Logger.LogData Data);
         public static event LogEvent? OnLogEvent;
@@ -38,6 +40,8 @@ namespace SkyCoopServer
         {
             OnLogEvent?.Invoke(Data);
         }
+
+        public static event Action? OnAutoSaved;
 
         // Time
         public const int c_AutoSavePeriod = 300;
@@ -108,14 +112,23 @@ namespace SkyCoopServer
             { (int)Packet.Type.ClientGearSetRecipe, ServerHandle.ClientGearSetRecipe },
             { (int)Packet.Type.ClientHarvest, ServerHandle.ClientHarvest },
             { (int)Packet.Type.ClientBreakDown, ServerHandle.ClientBreakDown },
-            { (int)Packet.Type.ClientIsWorking, ServerHandle.ClientIsWorking },
             { (int)Packet.Type.ClientWaterSourceInteraction, ServerHandle.ClientWaterSourceInteraction },
             { (int)Packet.Type.ClientWaterSourceTakeWater, ServerHandle.ClientWaterSourceTakeWater },
+            { (int)Packet.Type.ClientIceHoleState, IceFishingSync.HandleState },
+            { (int)Packet.Type.ClientCookingSkip, CookingSkipSync.HandleSkip },
+            { (int)Packet.Type.ClientSnowShelterState, SnowShelterSync.HandleBuilt },
+            { (int)Packet.Type.ClientSnowShelterRepaired, SnowShelterSync.HandleRepaired },
+            { (int)Packet.Type.ClientSnowShelterRemoved, SnowShelterSync.HandleRemoved },
+            { (int)Packet.Type.ClientCougarSupport, CougarSync.HandleSupport },
+            { (int)Packet.Type.ClientJoinStage, JoinWatch.OnStage },
+            { (int)Packet.Type.ClientCougarProvoked, CougarSync.HandleProvoked },
             { (int)Packet.Type.ClientAnimalControlReply, ServerHandle.ClientAnimalControlReply },
             { (int)Packet.Type.ClientCheatSpawnAnimal, ServerHandle.ClientCheatSpawnAnimal },
             { (int)Packet.Type.ClientAnimalDamage, ServerHandle.ClientAnimalDamage },
             { (int)Packet.Type.ClientAnimalAddArrow, ServerHandle.ClientAnimalAddArrow },
             { (int)Packet.Type.ClientRequestAnimalArrows, ServerHandle.ClientRequestAnimalArrows },
+            { (int)Packet.Type.ClientCarcassState, CarcassSync.ClientCarcassState },
+            { (int)Packet.Type.ClientCarcassRemove, CarcassSync.ClientCarcassRemove },
         };
 
         public void ExecutePacketEvent(int PacketID, NetPeer Client, NetDataReader Reader)
@@ -150,6 +163,7 @@ namespace SkyCoopServer
             {
                 m_Timeline = new Timeline(this, saveData.Timeline);
                 m_Weather = new WeatherManager(this, saveData.Weather);
+                m_Cougars = new CougarSync(this, saveData.Cougars);
                 m_Config.m_ExperienceMode = saveData.ExperienceMode;
 
                 if(!string.IsNullOrEmpty(saveData.GameMode))
@@ -165,6 +179,7 @@ namespace SkyCoopServer
             {
                 m_Timeline = new Timeline(this);
                 m_Weather = new WeatherManager(this);
+                m_Cougars = new CougarSync(this);
             }
 
             // Data Sync Instances
@@ -183,6 +198,7 @@ namespace SkyCoopServer
             public WeatherManager.SaveData Weather { get; set; }
             public string ExperienceMode { get; set; }
             public string GameMode { get; set; }
+            public CougarSync.SaveData Cougars { get; set; }
         }
 
         public SaveData Save()
@@ -199,6 +215,7 @@ namespace SkyCoopServer
             data.ExperienceMode = m_Config.m_ExperienceMode;
             data.ServerName = m_Config.m_ServerName;
             data.GameMode = m_Config.m_GameMode;
+            data.Cougars = m_Cougars.Save();
 
             return data;
         }
@@ -299,7 +316,10 @@ namespace SkyCoopServer
                 s_NextSecondCall = DateTime.UtcNow.AddSeconds(1);
                 EverySecond();
                 m_Timeline.UpdateEverySecond();
+                m_Cougars.UpdateEverySecond();
                 m_ScenesData.UpdateEverySecond();
+                SnowShelterSync.UpdateEverySecond(this);
+                JoinWatch.UpdateEverySecond(this);
 
                 if (m_Rules.m_Weather)
                 {
@@ -332,6 +352,7 @@ namespace SkyCoopServer
                         s_AutoSaveSeconds = c_AutoSavePeriod;
                         Logger.Log(ConsoleColor.Green, $"Doing auto save...");
                         SaveToFile();
+                        OnAutoSaved?.Invoke();
                         Logger.Log(ConsoleColor.Green, $"Next auto-save in {s_AutoSaveSeconds} seconds");
                     }
                 }
@@ -506,7 +527,6 @@ namespace SkyCoopServer
 
                                 PlayerData.SetGameplayState(GamePlayState.Unassigned, this);
 
-                                PlayerData.m_IsWorking = false;
                                 m_PlayersData.PlayerChangeScene(Peer.Id, "");
                                 m_PlayersData.SetPlayerCarSeatGUID(Peer.Id, "");
                                 m_PlayersData.SetPlayerInteractionGUID(Peer.Id, "");
@@ -544,7 +564,6 @@ namespace SkyCoopServer
                                 {
                                     ServerSend.SendLeaders(Peer, Leaders, SceneData.m_VictoryPoint.m_Position, SceneData.m_VictoryPoint.m_Rotation, SquadName, this);
                                 }
-                                PlayerData.m_IsWorking = false;
                                 m_PlayersData.PlayerChangeScene(Peer.Id, "");
                                 m_PlayersData.SetPlayerCarSeatGUID(Peer.Id, "");
                                 m_PlayersData.SetPlayerInteractionGUID(Peer.Id, "");
@@ -692,15 +711,51 @@ namespace SkyCoopServer
 
             m_Listener.ConnectionRequestEvent += request =>
             {
-                if (m_Instance.ConnectedPeersCount < maxPlayers)
-                    request.AcceptIfKey(key);
-                else
+                if (m_Instance.ConnectedPeersCount >= maxPlayers || !request.Data.TryGetString(out string clientKey) || clientKey != key)
+                {
                     request.Reject();
+                    return;
+                }
+
+                // Builds without the updater send nothing after the key.
+                bool hasBuild = request.Data.TryGetInt(out int clientBuild);
+
+                if (hasBuild && clientBuild != ModBuild.Number && clientBuild != 0 && ModBuild.Number != 0)
+                {
+                    Logger.Log(ConsoleColor.Yellow, $"[Server] Refused {request.RemoteEndPoint}, they have build {clientBuild} and we have {ModBuild.Number}");
+                    NetDataWriter writer = new NetDataWriter();
+                    writer.Put(ModBuild.c_RejectMarker);
+                    writer.Put(ModBuild.Number);
+                    request.Reject(writer);
+                    return;
+                }
+
+                NetPeer accepted = request.Accept();
+                if (!hasBuild && ModBuild.Number != 0)
+                {
+                    m_PeersWithoutBuild.Add(accepted);
+                }
             };
 
             m_Listener.PeerConnectedEvent += peer =>
             {
+                if (m_PeersWithoutBuild.Contains(peer))
+                {
+                    // Older builds only show a reason if they were let in first and then disconnected.
+                    Logger.Log(ConsoleColor.Yellow, $"[Server] Disconnecting {peer}, their build is from before automatic updates");
+                    NetDataWriter writer = new NetDataWriter();
+                    writer.Put($"The host runs Sky Co-op build {ModBuild.Number}. Install it from {ModBuild.c_ReleasesPage}");
+                    peer.Disconnect(writer);
+                    return;
+                }
+
                 Logger.Log(ConsoleColor.Green, $"[Server] We got connection: {peer} assigned them as {peer.Id}");
+
+                DataStr.PlayerData Player = m_PlayersData.GetPlayer(peer.Id);
+                if (Player != null)
+                {
+                    Player.m_ConnectedAt = Player.m_JoinStageSince = DateTime.UtcNow;
+                }
                 ServerSend.Welcome(peer, peer.Id);
             };
 
@@ -708,7 +763,24 @@ namespace SkyCoopServer
             {
                 Logger.Log(ConsoleColor.Red, $"[GameServer] Client {peer.Id} disconnected {message.Reason.ToString()}");
 
-                m_PlayersData.OnPlayerDisconnect(peer.Id);
+                if (m_PeersWithoutBuild.Remove(peer))
+                {
+                    return; // They never became a player.
+                }
+
+                if (message.AdditionalData != null && message.AdditionalData.TryGetString(out string Reason))
+                {
+                    Logger.Log(ConsoleColor.Red, $"[Join] {m_PlayersData.GetPlayer(peer.Id)?.m_PlayerName} left because: {Reason}");
+                }
+
+                try
+                {
+                    m_PlayersData.OnPlayerDisconnect(peer.Id);
+                }
+                catch (Exception e)
+                {
+                    EventGuard.Report("Player disconnect", e);
+                }
             };
 
             m_Listener.NetworkLatencyUpdateEvent += (peer, ping) =>
@@ -718,9 +790,16 @@ namespace SkyCoopServer
 
             m_Listener.NetworkReceiveEvent += (fromPeer, dataReader, channel, deliveryMethod) =>
             {
-                int PacketID = dataReader.GetInt();
-
-                ExecutePacketEvent(PacketID, fromPeer, dataReader);
+                int PacketID = -1;
+                try
+                {
+                    PacketID = dataReader.GetInt();
+                    ExecutePacketEvent(PacketID, fromPeer, dataReader);
+                }
+                catch (Exception e)
+                {
+                    EventGuard.Report($"{EventGuard.PacketName(PacketID)} from client {fromPeer.Id}", e);
+                }
 
                 dataReader.Recycle();
             };

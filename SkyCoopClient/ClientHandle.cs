@@ -55,14 +55,32 @@ namespace SkyCoop
 
             ApplyConfig(CFG);
             ApplyRules(Rules);
+            StaminaFix.ClearUnlimitedSprint();
 
             PlayersManager.DestoryPlayers();
             PlayersManager.InitilizePlayers(CFG.m_MaxPlayers);
 
             ModMain.Client.m_IsReady = true;
             ModMain.Client.ProcessAllDelayedPackages();
+            ModMain.Client.m_Join.OnServerData();
             MenuHook.RemovePleaseWait();
-            ModMain.SetupSurvivalSettings(CFG.m_ExperienceMode, CFG.m_Seed, CFG.m_SceneToSpawn);
+
+            string Problem;
+            try
+            {
+                Problem = ModMain.SetupSurvivalSettings(CFG.m_ExperienceMode, CFG.m_Seed, CFG.m_SceneToSpawn);
+            }
+            catch (Exception e)
+            {
+                Logger.Log(ConsoleColor.Red, $"Setting up the join failed: {e}");
+                Problem = $"Something went wrong in your game: {e.Message}";
+            }
+
+            if (Problem != null)
+            {
+                JoinProgress.Fail(Problem);
+                return;
+            }
             PlayersManager.DeactivateAllSpectatingTargets();
 
             if (CFG.m_VoicePort != 0)
@@ -886,6 +904,7 @@ namespace SkyCoop
             {
                 Uni.SetElapsedHours(ElapsedInGameHours);
                 Uni.SetNormalizedTime(NormalizedTOD);
+                StaminaFix.ClearStimFromFuture(ElapsedInGameHours);
             }
 
             if(ModMain.Client != null && ModMain.Client.m_IsReady)
@@ -1072,6 +1091,26 @@ namespace SkyCoop
             }
         }
 
+        public static void ClientIceHoleState(NetDataReader Reader)
+        {
+            IceHoleState State = IceHoleState.Read(Reader);
+            float ElapsedHours = Reader.GetFloat();
+
+            IceFishingHook.HandleState(State, ElapsedHours);
+        }
+
+        public static void ClientSnowShelterState(NetDataReader Reader)
+        {
+            string SceneName = Reader.GetString();
+
+            SnowShelterHook.HandleState(SceneName, SnowShelterState.Read(Reader));
+        }
+
+        public static void ClientSnowShelterRemoved(NetDataReader Reader)
+        {
+            SnowShelterHook.HandleRemoved(Reader.GetString());
+        }
+
         public static void ServerAnimalControlRequest(NetDataReader Reader)
         {
             string PrefabName = Reader.GetString();
@@ -1085,8 +1124,9 @@ namespace SkyCoop
             float BleedingMinutes = Reader.GetFloat();
             int PreviousState = Reader.GetInt();
             Vector3 SpawnPos = Reader.GetVector3Unity();
+            float BleedingMinutesMax = Reader.GetFloat();
 
-            AnimalsManager.HandleControlRequest(PrefabName, GUID, SpawnerGUID, Position, Rotation, AiState, IsBleeding, Health, BleedingMinutes, PreviousState, SpawnPos);
+            AnimalsManager.HandleControlRequest(PrefabName, GUID, SpawnerGUID, Position, Rotation, AiState, IsBleeding, Health, BleedingMinutes, PreviousState, SpawnPos, BleedingMinutesMax);
         }
         public static void ClientAnimalControlReply(NetDataReader Reader)
         {
@@ -1127,14 +1167,15 @@ namespace SkyCoop
 
             AnimalsManager.HandleArrow(GUID, Arow);
         }
-        public static void ClientAnimalCorpse(NetDataReader Reader)
+        public static void ServerCarcassState(NetDataReader Reader)
         {
-            string PrefabName = Reader.GetString();
+            CarcassesManager.HandleState(CarcassMessage.Read(Reader));
+        }
+        public static void ServerCarcassRemoved(NetDataReader Reader)
+        {
             string GUID = Reader.GetString();
-            Vector3 Position = Reader.GetVector3Unity();
-            Quaternion Rotation = Reader.GetQuaternionUnity();
 
-            AnimalsManager.HandleCorpse(GUID, PrefabName, Position, Rotation);
+            CarcassesManager.HandleRemoved(GUID);
         }
     }
 }

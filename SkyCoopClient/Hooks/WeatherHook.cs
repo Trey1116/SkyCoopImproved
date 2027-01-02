@@ -16,6 +16,7 @@ namespace SkyCoopClient
         public static int s_LastHighTempSeed = 0;
         public static int s_LastWindSeed = 0;
         public static float s_LastWindDirection = -1;
+        public static bool s_LastWindWasBlizzard = false;
 
         public static void Update()
         {
@@ -81,7 +82,7 @@ namespace SkyCoopClient
                 if (!ModMain.IsMultiplayer()) { return true; }
 
                 UnityEngine.Random.InitState(s_LastLowTempSeed);
-                __instance.m_TempHigh = UnityEngine.Random.Range(__instance.m_LowTempMinCelsius, __instance.m_LowTempMaxCelsius);
+                __instance.m_TempLow = UnityEngine.Random.Range(__instance.m_LowTempMinCelsius, __instance.m_LowTempMaxCelsius);
 
                 return false;
             }
@@ -125,6 +126,18 @@ namespace SkyCoopClient
             }
         }
 
+        // In electrostatic fog, WeatherTransition.Update calls this every frame while the region or the hour doesn't allow the fog,
+        // expecting ChooseNextWeatherSet to replace it. That is blocked above, so the second call would already
+        // look for a stage past the last one and throw, every frame. The server decides when weather ends.
+        [HarmonyLib.HarmonyPatch(typeof(WeatherTransition), "ForceNextWeatherStage")]
+        private static class WeatherTransition_ForceNextWeatherStage
+        {
+            private static bool Prefix()
+            {
+                return !ModMain.IsMultiplayer();
+            }
+        }
+
         public static void HandleWeatherSync(DataStr.WeatherSyncData Data)
         {
             Weather Weather = GameManager.GetWeatherComponent();
@@ -139,20 +152,19 @@ namespace SkyCoopClient
 
                     UniStormWeatherSystem Uni = GameManager.GetUniStorm();
 
-                    if (Uni && Uni.m_CurrentRegion)
-                    {
-                        string CurrentRegion = Uni.m_CurrentRegion.name;
+                    // The region isn't known yet while the first scene loads. That counts as a region without this fog,
+                    // the next sync a second later corrects it.
+                    string CurrentRegion = Uni && Uni.m_CurrentRegion ? Uni.m_CurrentRegion.name : "";
 
-                        if(CurrentRegion != "MiningRegion" && CurrentRegion != "AirfieldRegion")
+                    if(CurrentRegion != "MiningRegion" && CurrentRegion != "AirfieldRegion")
+                    {
+                        if(PreviousType == WeatherStage.ElectrostaticFog)
                         {
-                            if(PreviousType == WeatherStage.ElectrostaticFog)
-                            {
-                                PreviousType = WeatherStage.DenseFog;
-                            }
-                            if (NewType == WeatherStage.ElectrostaticFog)
-                            {
-                                NewType = WeatherStage.DenseFog;
-                            }
+                            PreviousType = WeatherStage.DenseFog;
+                        }
+                        if (NewType == WeatherStage.ElectrostaticFog)
+                        {
+                            NewType = WeatherStage.DenseFog;
                         }
                     }
 
@@ -303,15 +315,21 @@ namespace SkyCoopClient
 
             if (Wind)
             {
-                Wind.m_PhaseDurationHours = Data.m_WindDuration;
-                Wind.m_PhaseElapsedTODSeconds = Data.m_WindElapsedHours * 60 * 60;
+                // Wind strength depends on whether there is a blizzard, so a blizzard starting or ending
+                // in the middle of a wind phase has to restart the phase, even though the seed is the same.
+                bool IsBlizzard = Weather && Weather.IsBlizzard();
 
-                if(s_LastWindSeed != Data.m_WindSeed)
+                if(s_LastWindSeed != Data.m_WindSeed || s_LastWindWasBlizzard != IsBlizzard)
                 {
                     s_LastWindSeed = Data.m_WindSeed;
                     s_LastWindDirection = Data.m_WindDirection;
+                    s_LastWindWasBlizzard = IsBlizzard;
                     Wind.StartRandomPhase(false);
                 }
+
+                // After StartRandomPhase, because starting a phase picks its own duration and elapsed time.
+                Wind.m_PhaseDurationHours = Data.m_WindDuration;
+                Wind.m_PhaseElapsedTODSeconds = Data.m_WindElapsedHours * 60 * 60;
             }
         }
     }

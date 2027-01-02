@@ -451,9 +451,13 @@ namespace SkyCoopServer
 
             if(SceneName == "" || SceneName == "Empty" || SceneName.StartsWith("Menu"))
             {
+                bool IsChangingScene = SceneName == "Empty" && (Data.m_IsChangingScene || Data.m_GamePlayState == PlayerData.GamePlayState.Alive);
                 ServerInstance.m_PlayersData.SetGameplayState(Client.Id, PlayerData.GamePlayState.Unassigned);
+                Data.m_IsChangingScene = IsChangingScene;
                 return;
             }
+
+            JoinWatch.OnReachedWorld(Data, SceneName);
 
             if (ServerInstance.m_Rules.m_CanUseTransitions)
             {
@@ -470,9 +474,13 @@ namespace SkyCoopServer
             ServerInstance.m_ScenesData.SendAllDeathContainers(SceneName, Client);
             ServerInstance.m_ScenesData.SendAllContainerStates(SceneName, Client);
             ServerInstance.m_ScenesData.SendAllProps(SceneName, Client);
+            IceFishingSync.SendAll(ServerInstance, SceneName, Client);
+            SnowShelterSync.SendAll(ServerInstance, SceneName, Client);
+            ServerInstance.m_Cougars.SendLevels(Client);
             ServerInstance.m_PlayersData.SendAllPlayersOnScene(Client, SceneName);
             ServerInstance.m_ScenesData.SendAllHarvested(SceneName, Client);
             ServerInstance.m_ScenesData.SendAllBreakDown(SceneName, Client);
+            CarcassSync.SendAll(ServerInstance, SceneName, Client);
 
             SceneData SceneData = ServerInstance.m_ScenesData.GetSceneData(SceneName);
 
@@ -649,6 +657,13 @@ namespace SkyCoopServer
                         return;
                     }
                 }
+            }
+
+            SceneData Scene = ServerInstance.m_ScenesData.GetSceneData(Player.m_Scene);
+            if (Scene != null && Scene.m_Animals.TryGetValue(GUID, out AnimalEntity Animal))
+            {
+                ServerSend.SendInteractResult(Client, Animal.TryPickUp(ServerInstance, Scene, Client, Player));
+                return;
             }
 
             if (BindItNow)
@@ -1490,18 +1505,6 @@ namespace SkyCoopServer
             }
         }
 
-        public static void ClientIsWorking(NetPeer Client, NetDataReader Reader, Server ServerInstance)
-        {
-            PlayerData Player = ServerInstance.GetPlayerDataByNetPeer(Client);
-
-            if (Player != null)
-            {
-                bool IsWorking = Reader.GetBool();
-
-                Player.m_IsWorking = IsWorking;
-            }
-        }
-
         public static void ClientWaterSourceInteraction(NetPeer Client, NetDataReader Reader, Server ServerInstance)
         {
             PlayerData Player = ServerInstance.GetPlayerDataByNetPeer(Client);
@@ -1597,14 +1600,15 @@ namespace SkyCoopServer
                             Animal.m_AiStatePrevious = PreviousState;
                             Animal.m_AnimatorData = AnimatorData;
                             Animal.m_IsBeingHeld = IsHolding;
+                            Animal.m_IsBleeding = IsBleeding;
+                            Animal.m_BleedingMinutes = BleedingOutMinutes;
+                            Animal.m_BleedingMinutesMax = DeathOfBleedingMinutes;
                             float PreviousHealth = Animal.m_Health;
                             Animal.m_Health = Health;
                             if (PreviousHealth != 0 && Animal.m_Health <= 0)
                             {
                                 Animal.Death(ServerInstance, Scene);
                             }
-                            Animal.m_IsBleeding = IsBleeding;
-                            Animal.m_BleedingMinutes = BleedingOutMinutes;
                         }
                     }
                 }

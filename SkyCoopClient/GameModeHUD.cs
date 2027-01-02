@@ -1,5 +1,6 @@
 ﻿using Il2Cpp;
 using SkyCoop;
+using SkyCoopServer;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -20,6 +21,11 @@ namespace SkyCoopClient
         public static string s_TimerPrefix = "GAMEPLAY_TimeRemaining";
         public static UILabel s_BottomLable = null;
         public static UIAtlas s_BaseAtlas = null;
+
+        const float c_BuildLabelScale = 0.6f;
+        const float c_BuildLabelAlpha = 0.5f;
+        const float c_BuildLabelTopMargin = 4f; // Pixels
+        static UILabel s_StyledBuildLabel = null;
 
         public static void Reintilize()
         {
@@ -170,6 +176,54 @@ namespace SkyCoopClient
             }
         }
 
+        // Small, half transparent and right at the top edge, so it stays readable without being in the way.
+        private static void StyleBuildLabel(UILabel Label)
+        {
+            if (s_StyledBuildLabel != Label)
+            {
+                s_StyledBuildLabel = Label;
+
+                // Anchors would pull the label back to where the game keeps it.
+                Label.SetAnchor((Transform)null);
+                UIAnchor Anchor = Label.GetComponent<UIAnchor>();
+                if (Anchor)
+                {
+                    Anchor.enabled = false;
+                }
+
+                // Only the vertical half of the pivot changes, so the text keeps its side of the screen.
+                switch (Label.pivot)
+                {
+                    case UIWidget.Pivot.Left:
+                    case UIWidget.Pivot.BottomLeft:
+                        Label.pivot = UIWidget.Pivot.TopLeft;
+                        break;
+                    case UIWidget.Pivot.Center:
+                    case UIWidget.Pivot.Bottom:
+                        Label.pivot = UIWidget.Pivot.Top;
+                        break;
+                    case UIWidget.Pivot.Right:
+                    case UIWidget.Pivot.BottomRight:
+                        Label.pivot = UIWidget.Pivot.TopRight;
+                        break;
+                }
+
+                Label.overflowMethod = UILabel.Overflow.ResizeFreely;
+                Label.transform.localScale *= c_BuildLabelScale;
+            }
+
+            Label.alpha = c_BuildLabelAlpha;
+
+            // Done every time, because the resolution can change between two openings of the HUD.
+            Camera Cam = NGUITools.FindCameraForLayer(Label.gameObject.layer);
+            if (Cam)
+            {
+                Vector3 Position = Cam.WorldToViewportPoint(Label.transform.position);
+                Position.y = 1f - c_BuildLabelTopMargin / Screen.height;
+                Label.transform.position = Cam.ViewportToWorldPoint(Position);
+            }
+        }
+
         [HarmonyLib.HarmonyPatch(typeof(Panel_HUD), "Enable")]
         private static class Panel_HUD_Enable
         {
@@ -177,8 +231,9 @@ namespace SkyCoopClient
             {
                 if (__instance.m_ExperimentalBuildLabel)
                 {
-                    __instance.m_ExperimentalBuildLabel.text = $"{BuildInfo.ModName} {BuildInfo.ModVersion}";
+                    __instance.m_ExperimentalBuildLabel.text = $"{BuildInfo.ModVersion} build {ModBuild.Number}";
                     __instance.m_ExperimentalBuildLabel.gameObject.SetActive(ModMain.IsMultiplayer());
+                    StyleBuildLabel(__instance.m_ExperimentalBuildLabel);
                 }
             }
         }

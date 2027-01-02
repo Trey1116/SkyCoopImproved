@@ -114,6 +114,10 @@ namespace SkyCoopClient
             {
                 Position = GameManager.m_PlayerInVehicle.GetDropItemLocationForLastDoor();
             }
+            else if (SnowShelterHook.IsInside())
+            {
+                Position = SnowShelterHook.GetOccupied().m_ExitPoint.transform.position;
+            }
 
 
             Quaternion Rotation = GameManager.GetPlayerTransform().rotation;

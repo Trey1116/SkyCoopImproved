@@ -203,6 +203,11 @@ namespace SkyCoopClient
                         {
                             return false;
                         }
+
+                        if (CarcassesManager.TryInteract(OBJ))
+                        {
+                            return false;
+                        }
                     }
                 }
                 return true;
@@ -272,12 +277,47 @@ namespace SkyCoopClient
                 }
             }
         }
+        // Dropped gear has no GearItem, so the game doesn't see a lit torch or flare on the ground as a source of fire.
+        // Returns true if the torch in the hands is being lit from the one the player looks at.
+        public static bool TryLightHeldTorchFromDropped(PlayerManager Manager)
+        {
+            if (Manager == null || Manager.ActiveInteraction == null || ModMain.Client == null) { return false; }
+            if (Manager.m_ItemInHands == null || Manager.m_ItemInHands.m_TorchItem == null) { return false; }
+
+            TorchItem Held = Manager.m_ItemInHands.m_TorchItem;
+            GameObject OBJ = Manager.ActiveInteraction.GetInteractiveObject();
+            if (OBJ == null || !Held.CanBeLit()) { return false; }
+
+            Comps.DroppedGearVisual Dropped = OBJ.GetComponent<Comps.DroppedGearVisual>();
+            if (Dropped == null || Dropped.m_Style != 1 || ModMain.Client.m_LastServerTime >= Dropped.m_FinishProcessAt) { return false; }
+            if (OBJ.GetComponent<TorchItem>() == null && OBJ.GetComponent<FlareItem>() == null) { return false; }
+
+            if (!Held.IsSetToIgniteAfterDelay())
+            {
+                Held.IgniteDelayed(1f, Held.m_IgniteAudio, false);
+            }
+            return true;
+        }
+
+        [HarmonyLib.HarmonyPatch(typeof(TorchItem), "AttemptToLight")]
+        private static class TorchItem_AttemptToLight
+        {
+            internal static bool Prefix(TorchItem __instance)
+            {
+                if (!ModMain.IsMultiplayer()) { return true; }
+
+                return !TryLightHeldTorchFromDropped(GameManager.GetPlayerManagerComponent());
+            }
+        }
+
         [HarmonyLib.HarmonyPatch(typeof(PlayerManager), "InteractiveObjectsProcessAltFire")]
         public class PlayerManager_InteractiveObjectsProcessAltFire
         {
             internal static void Postfix(PlayerManager __instance)
             {
                 if (!ModMain.IsMultiplayer()) { return; }
+
+                if (TryLightHeldTorchFromDropped(__instance)) { return; }
 
                 if (__instance.ActiveInteraction != null)
                 {
@@ -307,6 +347,12 @@ namespace SkyCoopClient
                     if (hitObj.GetComponent<Comps.DroppedGearVisual>() != null)
                     {
                         interactiveObj = hitObj;
+                        gi = null;
+                    }
+                    else if (hitObj.GetComponent<Comps.GearThrownVisual>() != null)
+                    {
+                        // Still in the air, it can be picked up once it lands and becomes a dropped item.
+                        interactiveObj = null;
                         gi = null;
                     }
                 }
@@ -384,6 +430,7 @@ namespace SkyCoopClient
                         }
                         else
                         {
+                            SnareSync.OnPutBack(gi);
                             SendDropItem(gi, 0, 0, true);
                         }
                     }
@@ -465,6 +512,7 @@ namespace SkyCoopClient
                         SkyCoop.Logger.Log($"PlaceMeshInWorld {gi.name}");
                         if (gi)
                         {
+                            SnareSync.OnPlaced(gi);
                             SendDropItem(gi, 0, 0, true);
                         }
                     }
@@ -520,6 +568,7 @@ namespace SkyCoopClient
                 }
                 else
                 {
+                    SnareSync.OnPutBack(Gear);
                     SendDropItem(Gear, 0, 0, true);
                 }
             }
@@ -536,6 +585,9 @@ namespace SkyCoopClient
                 if (!ModMain.IsMultiplayer()) { return; }
 
                 SkyCoop.Logger.Log($"EnterInspectGearMode {gear.name}");
+
+                // The game releases a fish that isn't taken, it must not be dropped as an item too
+                if (hole != null) { return; }
 
                 if (__instance.m_PutBackAction != null)
                 {
@@ -633,6 +685,7 @@ namespace SkyCoopClient
 
                     if (__instance.m_Gear.m_InPlayerInventory)
                     {
+                        SnareSync.OnTakenToInventory();
                         s_LastPickedGearGUID = string.Empty;
                     }
                 }
@@ -840,11 +893,21 @@ namespace SkyCoopClient
 
                 if (gear.m_FlareItem)
                 {
+                    // A paused flare is lit but put away, so it is dropped as a lit one.
+                    if (gear.m_FlareItem.m_State == FlareState.Paused)
+                    {
+                        gear.m_FlareItem.m_State = FlareState.Burning;
+                    }
                     TimeFinishAt = ModMain.Client.m_LastServerTime + ((gear.m_FlareItem.GetModifiedBurnLifetimeMinutes()-gear.m_FlareItem.m_ElapsedBurnMinutes) / 60f);
                     //SkyCoop.Logger.Log(ConsoleColor.Green, $"m_LastServerTime {ModMain.Client.m_LastServerTime} gear.m_FlareItem.m_ElapsedBurnMinutes {gear.m_FlareItem.m_ElapsedBurnMinutes} FinishAt {TimeFinishAt}");
                 }
                 if (gear.m_TorchItem)
                 {
+                    // Opening the inventory pauses a lit torch in the hands. It is still lit when dropped from there.
+                    if (gear.m_TorchItem.m_State == TorchState.Paused)
+                    {
+                        gear.m_TorchItem.m_State = TorchState.Burning;
+                    }
                     TimeFinishAt = ModMain.Client.m_LastServerTime + ((gear.m_TorchItem.GetModifiedBurnLifetimeMinutes() - gear.m_TorchItem.m_ElapsedBurnMinutes) / 60f);
                 }
 
@@ -870,7 +933,6 @@ namespace SkyCoopClient
                         case FlareState.Burning:
                             Style = 1;
                             break;
-                        case FlareState.Paused:
                         case FlareState.BurnedOut:
                         case FlareState.Wet:
                             Style = 2;
@@ -889,7 +951,6 @@ namespace SkyCoopClient
                         case TorchState.Burning:
                             Style = 1;
                             break;
-                        case TorchState.Paused:
                         case TorchState.BurnedOut:
                         case TorchState.Wet:
                             Style = 2;
@@ -898,6 +959,13 @@ namespace SkyCoopClient
                             break;
                     }
                 }
+
+                if (gear.m_KeroseneLampItem)
+                {
+                    GearLights.GetLampDropState(gear.m_KeroseneLampItem, ModMain.Client.m_LastServerTime, out Style, out TimeFinishAt);
+                }
+
+                SnareSync.BeforeSend(gear, ref Style, ref TimeFinishAt);
 
                 Vector3 v3 = gear.gameObject.transform.position;
                 Quaternion rot = gear.gameObject.transform.rotation;
@@ -1089,6 +1157,13 @@ namespace SkyCoopClient
                     GearComp.m_DroppedTime = Data.m_DroppedTime;
                     GearComp.m_FinishProcessAt = Data.m_FinishProcessTime;
 
+                    Comps.RemoteGearLight GearLight = GearLights.Attach(GearObject, Data.m_GearName, false);
+                    if (GearLight)
+                    {
+                        GearLight.m_State = Data.m_Style;
+                        GearLight.m_FinishAt = Data.m_FinishProcessTime;
+                    }
+
                     GearsSync.ApplyTextureDoner(GearObject);
 
                     PdidTable.RuntimeRegister(GUIDObj, Data.m_GUID);
@@ -1122,6 +1197,13 @@ namespace SkyCoopClient
                 }
                 GearComp.m_DroppedTime = Data.m_DroppedTime;
                 GearComp.m_FinishProcessAt = Data.m_FinishProcessTime;
+
+                Comps.RemoteGearLight GearLight = GearComp.GetComponent<Comps.RemoteGearLight>();
+                if (GearLight)
+                {
+                    GearLight.m_State = Data.m_Style;
+                    GearLight.m_FinishAt = Data.m_FinishProcessTime;
+                }
             }
         }
 
@@ -1323,6 +1405,7 @@ namespace SkyCoopClient
                 {
                     Gi.m_Bed.SetState(BedRollState.Rolled);
                 }
+                SnareSync.OnPickedUp(Gi, Data.m_Style, Data.m_GUID);
 
                 if (Data.m_GearName.StartsWith("GEAR_Uncooked") && !SkipWIPOverride)
                 {
@@ -1642,6 +1725,7 @@ namespace SkyCoopClient
                         s_LastGearTimeBeingCooked = 0;
                     }
                     s_LastPickedGearGUID = Visual.m_GUID;
+                    SnareSync.OnTryPickUp(Visual);
                     ClientSend.SendGearPickUp(Visual.m_GUID);
                 }
             }
@@ -1700,7 +1784,8 @@ namespace SkyCoopClient
                 if (!ModMain.IsMultiplayer()) { return true; }
 
                 Comps.DroppedGearVisual Dropped = __instance.gameObject.GetComponent<Comps.DroppedGearVisual>();
-                if (Dropped)
+                // An unlit flare keeps its time.
+                if (Dropped && Dropped.m_Style != 0)
                 {
                     if(ModMain.Client != null && ModMain.Client.m_IsReady)
                     {
@@ -1740,7 +1825,8 @@ namespace SkyCoopClient
                         __instance.UpdateTorchAudioPosition();
                         __instance.UpdateLightPosition();
 
-                        if(__instance.m_ElapsedBurnMinutes >= __instance.GetModifiedBurnLifetimeMinutes())
+                        // Only a torch that was dropped lit burns down, an unlit one keeps its time.
+                        if(Dropped.m_Style == 1 && __instance.m_ElapsedBurnMinutes >= __instance.GetModifiedBurnLifetimeMinutes())
                         {
                             if(__instance.m_State != TorchState.BurnedOut)
                             {

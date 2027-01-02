@@ -51,7 +51,7 @@ namespace SkyCoopClient
 
         public static void OnSetTable()
         {
-            MenuHook.RemovePleaseWait();
+            MenuHook.CancelCurrentDialog();
             string text = InterfaceManager.GetPanel<Panel_Confirmation>().m_CurrentGroup.m_InputField.GetText();
             RadialLootSpawnersEditor.s_SpawnerLootTable = text;
         }
@@ -128,7 +128,7 @@ namespace SkyCoopClient
         public static void OnNewMap()
         {
             string text = InterfaceManager.GetPanel<Panel_Confirmation>().m_CurrentGroup.m_InputField.GetText();
-            MenuHook.RemovePleaseWait();
+            MenuHook.CancelCurrentDialog();
             if (CreateNewMap(text))
             {
                 s_CurrentMapData = new MapData();
@@ -146,7 +146,7 @@ namespace SkyCoopClient
         public static void OnSetScene()
         {
             string text = InterfaceManager.GetPanel<Panel_Confirmation>().m_CurrentGroup.m_InputField.GetText();
-            MenuHook.RemovePleaseWait();
+            MenuHook.CancelCurrentDialog();
             if(s_CurrentMapData != null)
             {
                 s_CurrentMapData.Scene = text;

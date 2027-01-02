@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<!-- A mod that plays the long actions in a throwaway world and writes down what they cost. Never goes into a release. -->
+	<PropertyGroup>
+		<TargetFramework>net6.0</TargetFramework>
+		<LangVersion>Latest</LangVersion>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>disable</Nullable>
+		<AssemblyName>SkyCoopGameTest</AssemblyName>
+		<GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+		<DebugType>embedded</DebugType>
+	</PropertyGroup>
+	<ItemGroup>
+		<ProjectReference Include="..\..\SkyCoopClient\SkyCoopClient.csproj" />
+		<PackageReference Include="REDcat.Modding.TLD.Il2CppAssemblies" Version="2.61.0" />
+		<PackageReference Include="LiteNetLib" Version="2.1.4" />
+	</ItemGroup>
+</Project>

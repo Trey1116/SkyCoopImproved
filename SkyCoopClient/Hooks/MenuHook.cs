@@ -22,6 +22,10 @@ namespace SkyCoop
         public static string s_GameModeModeToHost = "Sandbox";
         public static string s_ServerNameToHost = "Nameless";
         public static SavingFlag s_SavingFlag = SavingFlag.None;
+        // Server of the character being played. Kept after disconnect, because the save made on leaving happens
+        // when the client is already disposed and its config is back to defaults.
+        public static string s_CharacterServerName = null;
+        public static int s_CharacterSeed = 0;
 
         public enum SandboxMenuOverride
         {
@@ -188,7 +192,7 @@ namespace SkyCoop
 
         public static void OnShutdownConfirmed()
         {
-            RemovePleaseWait();
+            CancelCurrentDialog();
 
             if(ModMain.Server != null)
             {
@@ -246,7 +250,7 @@ namespace SkyCoop
             {
                 if (Flag != SavingFlag.Quit)
                 {
-                    RemovePleaseWait();
+                    CancelCurrentDialog();
                     DoPleaseWait(Localization.Get("GAMEPLAY_Autosave"), Localization.Get("GAMEPLAY_Saving"));
                 }
                 GameManager.ForceSaveGame();
@@ -286,10 +290,20 @@ namespace SkyCoop
 
         public static void OnDisconnected(string Reason = "Unknown")
         {
-            RemovePleaseWait();
+            CancelCurrentDialog();
 
             Panel_Confirmation Con = InterfaceManager.GetPanel<Panel_Confirmation>();
             Con.AddConfirmation(Panel_Confirmation.ConfirmationType.ErrorMessage, $"Server shutdown\nReason: {Reason}", Panel_Confirmation.ButtonLayout.Button_1, Panel_Confirmation.Background.Transperent, new Action(OnDisconnectConfirmed), null);
+        }
+
+        public static void DoJoinFailed(string Reason)
+        {
+            Panel_Confirmation Con = InterfaceManager.GetPanel<Panel_Confirmation>();
+            if (Con == null)
+            {
+                return;
+            }
+            Con.AddConfirmation(Panel_Confirmation.ConfirmationType.ErrorMessage, $"Couldn't join\n{Reason}", Panel_Confirmation.ButtonLayout.Button_1, Panel_Confirmation.Background.Transperent, new Action(OnDisconnectConfirmed), null);
         }
 
         public static void OnJoinConfirm()
@@ -521,7 +535,36 @@ namespace SkyCoop
             }
             Con.AddConfirmation(Panel_Confirmation.ConfirmationType.Waiting, title, "\n" + text, Panel_Confirmation.ButtonLayout.Button_0, Panel_Confirmation.Background.Transperent, null, null);
         }
+        // Only removes "please wait" boxes. Server replies call this at any moment, so any other dialog that happens to be open has to survive it.
+        // Don't use Con.CancelConfirmation here: Panel_Confirmation_CancelConfirmation refuses the pending squad invite.
         public static void RemovePleaseWait()
+        {
+            Panel_Confirmation Con = InterfaceManager.GetPanel<Panel_Confirmation>();
+            if (Con == null || Con.m_ConfirmationRequests == null || Con.m_ConfirmationRequests.Count == 0)
+            {
+                return;
+            }
+
+            Panel_Confirmation.ConfirmationRequest Current = Con.GetCurrentConfirmationRequest();
+
+            // Boxes queued behind another dialog. They have no buttons, so once shown the player could never close them.
+            for (int i = Con.m_ConfirmationRequests.Count - 1; i >= 0; i--)
+            {
+                Panel_Confirmation.ConfirmationRequest Request = Con.m_ConfirmationRequests[i];
+                if (Request != null && Request.m_ConfirmationType == Panel_Confirmation.ConfirmationType.Waiting && (Current == null || Request.Pointer != Current.Pointer))
+                {
+                    Con.m_ConfirmationRequests.RemoveAt(i);
+                }
+            }
+
+            if (Current != null && Current.m_ConfirmationType == Panel_Confirmation.ConfirmationType.Waiting)
+            {
+                Con.OnCancel();
+            }
+        }
+
+        // Closes whatever dialog is open. Only for when the player just confirmed that dialog, or the connection is gone.
+        public static void CancelCurrentDialog()
         {
             Panel_Confirmation Con = InterfaceManager.GetPanel<Panel_Confirmation>();
             if (Con == null)
@@ -774,6 +817,15 @@ namespace SkyCoop
         [HarmonyLib.HarmonyPatch(typeof(Panel_SelectSurvivor), "OnSelectSurvivor")]
         public class Panel_SelectSurvivor_OnSelectSurvivor
         {
+            // The game decides in here if it shows the feats screen, and that depends on the mode.
+            public static void Prefix()
+            {
+                if (ModMain.Client != null && ModMain.Client.m_IsReady)
+                {
+                    GameManager.GetExperienceModeManagerComponent().SetGameModeConfig(s_LastMultiplayerGameMode);
+                }
+            }
+
             public static void Postfix(Panel_SelectSurvivor __instance, VoicePersona voicePersona)
             {
                 if (!ModMain.IsMultiplayer()) { return; }
@@ -782,11 +834,10 @@ namespace SkyCoop
                 {
                     SkyCoop.Logger.Log($"OnSelectSurvivor {voicePersona}");
 
-                    GameManager.GetExperienceModeManagerComponent().SetGameModeConfig(s_LastMultiplayerGameMode);
-
                     Panel_MainMenu Panel = InterfaceManager.GetPanel<Panel_MainMenu>();
 
-                    if(Panel && Panel.GetNumUnlockedFeats() == 0)
+                    // Same check as the game's. Modes without feat slots skip the feats screen even if the player has feats.
+                    if(Panel && !Panel.ShouldShowFeatSelection())
                     {
                         GameManager.m_Instance.LaunchSandbox();
                         GameManager.m_SceneTransitionData.m_GameRandomSeed = s_LastMultiplayerWorldSeed;
@@ -1074,15 +1125,25 @@ namespace SkyCoop
         {
             public static void Postfix(SaveGameSystem __instance, string name, string sceneSaveName)
             {
-                if (ModMain.IsMultiplayer())
+                CharacterAutosave.OnCharacterSaved();
+                if (TryGetCharacterSaveLabel(out string Label))
                 {
-                    if(GameManager.m_SceneTransitionData != null)
-                    {
-                        string Seed = GameManager.m_SceneTransitionData.m_GameRandomSeed.ToString();
-                        string ServerName = ModMain.Client.m_Config.m_ServerName;
-                        SkyCoop.Logger.Log($"SaveGame name {name} Seed {Seed} ServerName {ServerName}");
-                        SaveGameSlots.SetUserDefinedSlotName(name, $"{ServerName}_{Seed}");
-                    }
+                    SkyCoop.Logger.Log($"SaveGame name {name} label {Label}");
+                    SaveGameSlots.SetUserDefinedSlotName(name, Label);
+                }
+            }
+        }
+
+        // SetUserDefinedSlotName does nothing until the slot exists, so a new character's first save would be written unnamed.
+        // Staging the display name here lets the game write it together with that first save.
+        [HarmonyLib.HarmonyPatch(typeof(SaveGameSystem), "SaveInfoData")]
+        public class SaveGameSystem_SaveInfoData
+        {
+            public static void Postfix(SlotData slot)
+            {
+                if (slot != null && TryGetCharacterSaveLabel(out string Label))
+                {
+                    SaveGameSlots.SetSlotDisplayName(slot.m_InternalName, Label);
                 }
             }
         }
@@ -1112,23 +1173,43 @@ namespace SkyCoop
             }
         }
 
-        public static int FindSaveForSeed(int Seed)
+        public static bool TryGetCharacterSaveLabel(out string Label)
         {
-            SkyCoop.Logger.Log($"Looking for save with seed {Seed}");
+            Label = "";
+            // Seed check keeps singleplayer saves, made later in the same game session, from getting the server's name.
+            if (s_CharacterServerName == null || GameManager.m_SceneTransitionData == null
+                || GameManager.m_SceneTransitionData.m_GameRandomSeed != s_CharacterSeed)
+            {
+                return false;
+            }
+            Label = SaveLabels.Build(s_CharacterServerName, s_CharacterSeed);
+            return true;
+        }
+
+        public static int FindSaveForSeed(int Seed, string ServerName)
+        {
+            SkyCoop.Logger.Log($"Looking for save {SaveLabels.Build(ServerName, Seed)}");
+
+            // The list is cached and can be older than the character's last save when rejoining without a game restart.
+            SaveGameSlotHelper.RefreshSaveSlots(SaveSlotType.SANDBOX, true);
+
             int numSaveSlots = SaveGameSlotHelper.GetNumSaveSlots(SaveSlotType.SANDBOX);
+            List<SaveLabels.Entry> Saves = new List<SaveLabels.Entry>();
 
             for (int i = 0; i < numSaveSlots; i++)
             {
                 SaveSlotInfo saveSlotInfo = SaveGameSlotHelper.GetSaveSlotInfo(SaveSlotType.SANDBOX, i);
-                if(saveSlotInfo != null)
-                {
-                    if(saveSlotInfo.m_UserDefinedName.EndsWith(Seed.ToString()))
-                    {
-                        return i;
-                    }
-                }
+                // Empty entries are kept, so positions in the list stay equal to slot indexes.
+                Saves.Add(saveSlotInfo != null
+                    ? new SaveLabels.Entry(saveSlotInfo.m_UserDefinedName, saveSlotInfo.m_Timestamp.Ticks)
+                    : new SaveLabels.Entry("", 0));
             }
-            return -1;
+
+            int Index = SaveLabels.Find(Saves, ServerName, Seed);
+            SkyCoop.Logger.Log(Index != SaveLabels.NotFound
+                ? $"Found save {Saves[Index].Name} in slot {Index}"
+                : $"No save found among {numSaveSlots}: {string.Join(", ", Saves.Select(Save => Save.Name))}");
+            return Index;
         }
     }
 }

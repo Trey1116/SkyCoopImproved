@@ -629,7 +629,8 @@ namespace SkyCoopServer
             writer.Put((int)Packet.Type.ClientClothing);
             writer.Put(Data);
             writer.Put(FromID);
-            Client.Send(writer, DeliveryMethod.Unreliable);
+            // Only sent when clothing changes, so a lost or reordered packet would leave the player undressed.
+            Client.Send(writer, DeliveryMethod.ReliableOrdered);
         }
 
         public static void SendClientStatus(int PlayerID, int Status, Server ServerInstance)
@@ -1274,7 +1275,7 @@ namespace SkyCoopServer
             Client.Send(writer, DeliveryMethod.ReliableOrdered);
         }
 
-        public static void SendAnimalControlRequest(NetPeer Client, string Prefab, string GUID, string SpawnerGUID, Vector3 Position, Quaternion Rotation, int AiState, bool IsBleeding, float Health, float BleedingMinutes, int PreviousState, Vector3 SpawnPos)
+        public static void SendAnimalControlRequest(NetPeer Client, string Prefab, string GUID, string SpawnerGUID, Vector3 Position, Quaternion Rotation, int AiState, bool IsBleeding, float Health, float BleedingMinutes, int PreviousState, Vector3 SpawnPos, float BleedingMinutesMax)
         {
             NetDataWriter writer = new NetDataWriter();
             writer.Put((int)Packet.Type.ServerAnimalControlRequest);
@@ -1290,6 +1291,7 @@ namespace SkyCoopServer
             writer.Put(BleedingMinutes);
             writer.Put(PreviousState);
             writer.Put(SpawnPos);
+            writer.Put(BleedingMinutesMax);
 
             Client.Send(writer, DeliveryMethod.ReliableOrdered);
         }
@@ -1344,15 +1346,21 @@ namespace SkyCoopServer
 
             Client.Send(writer, DeliveryMethod.ReliableOrdered);
         }
-        public static void SendAnimalCorpse(NetPeer Client, string Prefab, string GUID, Vector3 Position, Quaternion Rotation)
+        public static void SendCarcassState(NetPeer Client, CarcassMessage Message)
         {
             NetDataWriter writer = new NetDataWriter();
-            writer.Put((int)Packet.Type.ClientAnimalCorpse);
+            writer.Put((int)Packet.Type.ServerCarcassState);
 
-            writer.Put(Prefab);
+            Message.Write(writer);
+
+            Client.Send(writer, DeliveryMethod.ReliableOrdered);
+        }
+        public static void SendCarcassRemoved(NetPeer Client, string GUID)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ServerCarcassRemoved);
+
             writer.Put(GUID);
-            writer.Put(Position);
-            writer.Put(Rotation);
 
             Client.Send(writer, DeliveryMethod.ReliableOrdered);
         }

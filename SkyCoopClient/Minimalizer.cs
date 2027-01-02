@@ -23,8 +23,11 @@ namespace SkyCoopClient
         {
             s_LoadingFlag = true;
             SkyCoop.Logger.Log(ConsoleColor.DarkMagenta, "Start loading scenes...");
+            SnowShelterHook.OnSceneUnload();
+            CougarHook.OnSceneUnload();
             if (ModMain.IsMultiplayer())
             {
+                CarcassesManager.OnSceneUnload();
                 ClientSend.SendNewScene("Empty");
             }
         }
@@ -92,6 +95,7 @@ namespace SkyCoopClient
                     }
                 }
                 s_FramesDelayBeforeSendNewScene = 2;
+                LightingReport.OnSceneLoaded();
             }
         }
         [HarmonyLib.HarmonyPatch(typeof(PrefabSpawn), "SpawnObject")]
@@ -703,6 +707,7 @@ namespace SkyCoopClient
                     __instance.m_NavigationRadialOrder = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStringArray(Navigation.ToArray());
 
                     string BedRoll = ModMain.Client != null && ModMain.Client.m_IsReady && ModMain.Client.m_Rules.m_CanUseBeds ? "GEAR_BedRoll" : "";
+                    string SnowShelter = ModMain.Client != null && ModMain.Client.m_IsReady && ModMain.Client.m_Rules.m_CanUseBeds ? "SnowShelter" : "";
                     string Campfire = ModMain.Client != null && ModMain.Client.m_IsReady && ModMain.Client.m_Rules.m_CanStartFire ? "Fire" : "";
                     string CookingPot = ModMain.Client != null && ModMain.Client.m_IsReady && ModMain.Client.m_Rules.m_CanStartFire ? "GEAR_CookingPot" : "";
                     string RecycleCan = ModMain.Client != null && ModMain.Client.m_IsReady && ModMain.Client.m_Rules.m_CanStartFire ? "GEAR_RecycledCan" : "";
@@ -710,7 +715,7 @@ namespace SkyCoopClient
                     List<string> PlaceItems = new List<string>() 
                     {
                         BedRoll,
-                        "", // SnowShelter
+                        SnowShelter,
                         Campfire,
                         CookingPot,
                         "PassTime",
@@ -848,17 +853,6 @@ namespace SkyCoopClient
                 __instance.transform.GetChild(5).GetChild(11).gameObject.SetActive(ShouldShowStats);
             }
         }
-        [HarmonyLib.HarmonyPatch(typeof(IceFishingHole), "Awake")]
-        private static class IceFishingHole_Start
-        {
-            private static void Postfix(IceFishingHole __instance)
-            {
-                if (!ModMain.IsMultiplayer()) { return; }
-
-                __instance.enabled = false;
-            }
-        }
-
         [HarmonyLib.HarmonyPatch(typeof(GenericStatusBarSpawner), "AssignValuesToSpawnedObject")]
         private static class GenericStatusBarSpawner_AssignValuesToSpawnedObject
         {
@@ -1231,7 +1225,10 @@ namespace SkyCoopClient
             {
                 if (!ModMain.IsMultiplayer()) { return; }
 
-                __instance.enabled = false;
+                if (CarcassesManager.ShouldDisable(__instance))
+                {
+                    __instance.enabled = false;
+                }
             }
         }
         [HarmonyLib.HarmonyPatch(typeof(LifeAfterDeathManager), "DeserializeRecoveryCampsite")]
@@ -1262,11 +1259,21 @@ namespace SkyCoopClient
             {
                 if (!ModMain.IsMultiplayer()) { return; }
 
+                // Rolled from the menu, where the scene name used below differs per player.
+                if (PrepperCacheHook.s_Distributing)
+                {
+                    __result = MenuHook.s_LastMultiplayerWorldSeed ^ seed;
+                    return;
+                }
+
                 if (!GameManager.IsOutDoorsScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name))
                 {
                     if (GameManager.m_SceneTransitionData != null)
                     {
-                        __result = (GameManager.m_SceneTransitionData.m_GameRandomSeed + ModMain.GetDeterministicSeed(GameManager.m_SceneTransitionData.m_SceneSaveFilenameCurrent)) ^ seed;
+                        // Not set yet while a new character loads into a building
+                        string Scene = GameManager.m_SceneTransitionData.m_SceneSaveFilenameCurrent;
+                        if (string.IsNullOrEmpty(Scene)) { Scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name; }
+                        __result = (GameManager.m_SceneTransitionData.m_GameRandomSeed + ModMain.GetDeterministicSeed(Scene)) ^ seed;
                     }
                 }
             }

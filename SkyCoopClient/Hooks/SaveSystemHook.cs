@@ -43,6 +43,14 @@ namespace SkyCoopClient
             }
         }
 
+        // Loading a save fills these again. A new character has no save, and would keep what the previous one collected
+        // and read in another world.
+        public static void ClearCharacterData()
+        {
+            m_CollectedDupes.Clear();
+            m_BooksProgress.Clear();
+        }
+
         public static Il2CppSystem.Collections.Generic.Dictionary<string, float> Save_BooksProgress()
         {
             Il2CppSystem.Collections.Generic.Dictionary<string, float> Dict = new Il2CppSystem.Collections.Generic.Dictionary<string, float>();
@@ -106,7 +114,9 @@ namespace SkyCoopClient
         {
             private static void Postfix(SlotData slot)
             {
-                if (!ModMain.IsMultiplayer()) { return; }
+                // The save made on leaving runs after the client is disposed, so IsMultiplayer() is already false there.
+                // The character's label is kept until then, and doesn't match singleplayer worlds.
+                if (!ModMain.IsMultiplayer() && !MenuHook.TryGetCharacterSaveLabel(out _)) { return; }
 
                 slot.TrySetData("skycoop_dupes", Save_Dupes());
                 slot.TrySetData("skycoop_books", Save_BooksProgress());

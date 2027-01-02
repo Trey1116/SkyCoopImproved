@@ -101,7 +101,7 @@ namespace SkyCoopServer
             ServerWeather,
             ClientHarvest,
             ClientBreakDown,
-            ClientIsWorking,
+            ClientIsWorking, // Not used anymore, kept so that the numbers of the others stay the same
             ClientWaterSourceInteraction,
             ClientWaterSourceTakeWater,
             ServerAnimalControlRequest,
@@ -112,6 +112,19 @@ namespace SkyCoopServer
             ClientAnimalAddArrow,
             ClientRequestAnimalArrows,
             ClientAnimalCorpse,
+            ClientCarcassState,
+            ServerCarcassState,
+            ClientCarcassRemove,
+            ServerCarcassRemoved,
+            ClientIceHoleState,
+            ClientCookingSkip,
+            ClientSnowShelterState,
+            ClientSnowShelterRemoved,
+            ClientSnowShelterRepaired,
+            ServerCougarThreat,
+            ClientCougarSupport,
+            ClientCougarProvoked,
+            ClientJoinStage,
         }
 
         public enum SquadResponce

@@ -83,6 +83,19 @@ namespace SkyCoopClient
         [Description("SC_Settings_CookingPassTimeDescription")]
         public bool m_CookingPassTime = true;
 
+        [Name("Update automatically when joining")]
+        [Description("If the host runs a newer build, download that build from github.com/Trey1116/SkyCoopImproved and install it. Your saves are backed up first, and the game needs a restart.")]
+        public bool m_AutoUpdate = true;
+
+        [Name("Cost of long actions")]
+        [Description("How much of the time shown for crafting, reading, harvesting and other long actions you pay in hunger, thirst, tiredness and cold. 100 is the full price, 0 is free. Only changes it for you.")]
+        [Slider(0, 100, 11)]
+        public int m_LongActionCost = 100;
+
+        [Name("Cougars")]
+        [Description("Cougars move into regions like in single player, on Stalker between day 20 and 23 of the world. Worlds from older builds start counting when they are first opened. They need the Tales from the Far Territory DLC, and stay out of a region while a player without it is there. Only the host's choice counts.")]
+        public bool m_Cougars = true;
+
         //[Name("Max players")]
         //[Description("How many players can connect to the server.")]
         //[Slider(2, 32)]

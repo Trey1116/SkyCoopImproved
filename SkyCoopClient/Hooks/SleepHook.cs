@@ -18,6 +18,7 @@ namespace SkyCoopClient
         public static bool s_PassTimeMode = false;
         public static bool s_PassingTime = false;
         public static float s_PassTimeStartTOD = 0;
+        public static float s_SleepStartTOD = 0;
 
         // Rest.m_SleepFadeOutSeconds это 8 секунд
         // TimeOfDay.m_DayLengthScale когда спим 12 часов 0.0083f
@@ -49,25 +50,6 @@ namespace SkyCoopClient
                     if (!ModMain.Client.m_Rules.m_Fatigue)
                     {
                         __instance.m_CurrentFatigue = 0;
-                    }
-                }
-            }
-        }
-        [HarmonyLib.HarmonyPatch(typeof(Fatigue), "AddFatigue", new System.Type[] { typeof(float), typeof(FatigueFlags)})]
-        private static class Fatigue_AddFatigue
-        {
-            private static void Prefix(Fatigue __instance, ref float fatigueValue)
-            {
-                if (!ModMain.IsMultiplayer()) { return; }
-
-                if (ModMain.Client != null && ModMain.Client.m_IsReady)
-                {
-                    if (ModMain.Client.m_Rules.m_Fatigue)
-                    {
-                        if(fatigueValue > 0)
-                        {
-                            fatigueValue = fatigueValue / 5f;
-                        }
                     }
                 }
             }
@@ -225,6 +207,11 @@ namespace SkyCoopClient
             {
                 if (!ModMain.IsMultiplayer()) { return true; }
 
+                if (__instance.m_Sleeping)
+                {
+                    SkyCoop.Logger.Log($"Sleep ended after {GetSleptSeconds() / 3600f:0.00} of {s_DesiredTimeToSleep / 3600f:0.00} hours, local counter {__instance.m_NumSecondsSleeping / 3600f:0.00}, fatigue {GameManager.GetFatigueComponent().m_CurrentFatigue:0.0}, interrupted {interrupted}");
+                }
+
                 if (__instance.m_Bed)
                 {
                     if (!interrupted)
@@ -264,7 +251,7 @@ namespace SkyCoopClient
 
                 if (__instance.m_Bed)
                 {
-                    if (!GameManager.GetPlayerInVehicle().m_InVehicle)
+                    if (!GameManager.GetPlayerInVehicle().m_InVehicle && !SnowShelterHook.IsInside())
                     {
                         string GUID = "";
                         ObjectGuid ObjGUID = __instance.m_Bed.gameObject.GetComponent<ObjectGuid>();
@@ -308,7 +295,7 @@ namespace SkyCoopClient
 
                 if (__instance.m_Bed)
                 {
-                    if (!GameManager.GetPlayerInVehicle().m_InVehicle)
+                    if (!GameManager.GetPlayerInVehicle().m_InVehicle && !SnowShelterHook.IsInside())
                     {
                         string GUID = "";
 
@@ -637,14 +624,34 @@ namespace SkyCoopClient
             }
         }
 
+        // In-game seconds since falling asleep by the server's clock. Rest.m_NumSecondsSleeping only counts local time.
+        private static float GetSleptSeconds()
+        {
+            return (GameManager.GetUniStorm().m_ElapsedHours - s_SleepStartTOD) * 60 * 60;
+        }
+
+        // Same rule as the original Rest.BeginSleeping, which is skipped in multiplayer: if you fall asleep warm next to a
+        // burning fire, starting to freeze wakes you up. Waking goes through EndSleeping, so it stops the acceleration
+        // for everyone, just like cancelling. Anyone still asleep keeps sleeping at normal speed.
+        private static bool ShouldWakeWhenFreezing(Rest Rest)
+        {
+            var Mode = GameManager.GetExperienceModeManagerComponent().GetCurrentExperienceMode();
+
+            return Mode != null && Mode.InterruptIfFreezingWhileSleeping
+                && !GameManager.GetFreezingComponent().IsFreezing()
+                && Rest.GetNearbyBuringFire() != null;
+        }
+
         public static void OnStartSleeping(Rest Rest, Bed b)
         {
             Rest.m_NumSecondsSleeping = 0;
+            s_SleepStartTOD = GameManager.GetUniStorm().m_ElapsedHours;
             Rest.MaybeTriggerAchievement(b);
             Rest.m_Bed = b;
-            Rest.m_ShouldInterruptWhenFreezing = false;
+            Rest.m_ShouldInterruptWhenFreezing = ShouldWakeWhenFreezing(Rest);
             Rest.m_Sleeping = true;
-            Rest.m_WakeUpAtFullRest = true;
+            // One player waking up early stops the acceleration for everyone, so always sleep the selected hours.
+            Rest.m_WakeUpAtFullRest = false;
             Rest.m_SleepDurationHours = 12;
             Rest.m_SleepDurationSeconds = 43200;
             GameManager.GetLogComponent().AddItem(Localization.Get("GAMEPLAY_Wenttosleep"));
@@ -700,7 +707,7 @@ namespace SkyCoopClient
         {
             if (!s_LastEveryoneIsSleeping)
             {
-                CameraFade.FinishFade();
+                ScreenFadeHook.ClearFade();
             }
         }
 
@@ -715,6 +722,8 @@ namespace SkyCoopClient
 
         public static void LateUpdate()
         {
+            CraftingHook.RestoreTimeAfterAction();
+
             if (!ModMain.IsMultiplayer())
             {
                 return;
@@ -722,7 +731,7 @@ namespace SkyCoopClient
 
             if (GameManager.m_Rest)
             {
-                if(GameManager.m_PlayerInVehicle && !GameManager.m_PlayerInVehicle.m_InVehicle)
+                if(GameManager.m_PlayerInVehicle && !GameManager.m_PlayerInVehicle.m_InVehicle && !SnowShelterHook.IsInside())
                 {
                     Bed Bed = GameManager.GetRestComponent().m_Bed;
 
@@ -756,7 +765,7 @@ namespace SkyCoopClient
 
                 if (GameManager.m_Rest.IsSleeping())
                 {
-                    if (InputManager.GetEscapePressed(InputManager.m_CurrentContext) || (Utils.IsGamepadActive() && InputManager.GetPutBackPressed(InputManager.m_CurrentContext)) || GameManager.m_Rest.m_NumSecondsSleeping > s_DesiredTimeToSleep)
+                    if (InputManager.GetEscapePressed(InputManager.m_CurrentContext) || (Utils.IsGamepadActive() && InputManager.GetPutBackPressed(InputManager.m_CurrentContext)) || GetSleptSeconds() > s_DesiredTimeToSleep)
                     {
                         OnCancle();
                     }
@@ -775,11 +784,6 @@ namespace SkyCoopClient
                     if (GameManager.m_Rest.m_TimeAccelerated)
                     {
                         GameManager.m_Rest.RestoreTimeOfDay();
-                    }
-                    if (PlayersManager.m_LocalPlayerData.m_LastSentWorking)
-                    {
-                        BreakDownHook.SlowDown();
-                        CraftingHook.SlowDown();
                     }
 
                     if (GameManager.m_Rest.IsSleeping())
@@ -836,7 +840,7 @@ namespace SkyCoopClient
                     {
                         if (!GameManager.m_Rest.m_TimeAccelerated)
                         {
-                            GameManager.m_Rest.AccelerateTimeOfDay(DataStr.c_SpeedUpHoursMinutes, DataStr.c_SpeedUpRealSecondsDuration, false);
+                            LongActionHook.AccelerateSharedTime(GameManager.m_Rest, DataStr.c_SpeedUpHoursMinutes, DataStr.c_SpeedUpRealSecondsDuration);
                             Panel_HUD Panel = InterfaceManager.GetPanel<Panel_HUD>();
 
                             if (Panel)
@@ -861,7 +865,7 @@ namespace SkyCoopClient
                     {
                         if (!GameManager.m_Rest.m_TimeAccelerated)
                         {
-                            GameManager.m_Rest.AccelerateTimeOfDay(DataStr.c_SpeedUpHoursMinutes, DataStr.c_SpeedUpRealSecondsDuration, false);
+                            LongActionHook.AccelerateSharedTime(GameManager.m_Rest, DataStr.c_SpeedUpHoursMinutes, DataStr.c_SpeedUpRealSecondsDuration);
 
                             Panel_HUD Panel = InterfaceManager.GetPanel<Panel_HUD>();
 
@@ -883,12 +887,6 @@ namespace SkyCoopClient
                                 }
                             }
                         }
-                    }
-
-                    if (PlayersManager.m_LocalPlayerData.m_LastSentWorking)
-                    {
-                        BreakDownHook.SpeedUp();
-                        CraftingHook.SpeedUp();
                     }
                 }
             }

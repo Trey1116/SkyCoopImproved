@@ -25,6 +25,14 @@ namespace SkyCoop
             SendToHost(writer);
         }
 
+        public static void SendJoinStage(JoinStage Stage)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientJoinStage);
+            writer.Put((int)Stage);
+            SendToHost(writer);
+        }
+
         public static void SendPosition(Vector3 Position)
         {
             NetDataWriter writer = new NetDataWriter();
@@ -666,16 +674,6 @@ namespace SkyCoop
             SendToHost(writer);
         }
 
-        public static void SendIsWorking(bool IsWorking)
-        {
-            NetDataWriter writer = new NetDataWriter();
-            writer.Put((int)Packet.Type.ClientIsWorking);
-
-            writer.Put(IsWorking);
-
-            SendToHost(writer);
-        }
-
         public static void SendWaterSource(string GUID, float Min, float Max, float ChanceToBeBad)
         {
             NetDataWriter writer = new NetDataWriter();
@@ -685,6 +683,71 @@ namespace SkyCoop
             writer.Put(Min);
             writer.Put(Max);
             writer.Put(ChanceToBeBad);
+
+            SendToHost(writer);
+        }
+        public static void SendIceHoleState(IceHoleState State)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientIceHoleState);
+
+            State.Write(writer);
+
+            SendToHost(writer);
+        }
+
+        public static void SendCookingSkip(CookingSkipData Skip)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientCookingSkip);
+
+            Skip.Write(writer);
+
+            SendToHost(writer);
+        }
+
+        public static void SendSnowShelterState(SnowShelterState State)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientSnowShelterState);
+
+            State.Write(writer);
+
+            SendToHost(writer);
+        }
+        public static void SendSnowShelterRepaired(string GUID)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientSnowShelterRepaired);
+
+            writer.Put(GUID);
+
+            SendToHost(writer);
+        }
+        public static void SendSnowShelterRemoved(string GUID)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientSnowShelterRemoved);
+
+            writer.Put(GUID);
+
+            SendToHost(writer);
+        }
+        public static void SendCougarSupport(bool CanLoad)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientCougarSupport);
+
+            writer.Put(CanLoad);
+
+            SendToHost(writer);
+        }
+        public static void SendCougarProvoked(float CooldownMinutes)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientCougarProvoked);
+
+            writer.Put(CooldownMinutes);
 
             SendToHost(writer);
         }
@@ -758,6 +821,25 @@ namespace SkyCoop
             writer.Put((int)Packet.Type.ClientRequestAnimalArrows);
 
             writer.Put(GUID);
+
+            SendToHost(writer);
+        }
+        public static void SendCarcassState(CarcassMessage Message)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientCarcassState);
+
+            Message.Write(writer);
+
+            SendToHost(writer);
+        }
+        public static void SendCarcassRemove(string GUID, bool IsWorld)
+        {
+            NetDataWriter writer = new NetDataWriter();
+            writer.Put((int)Packet.Type.ClientCarcassRemove);
+
+            writer.Put(GUID);
+            writer.Put(IsWorld);
 
             SendToHost(writer);
         }

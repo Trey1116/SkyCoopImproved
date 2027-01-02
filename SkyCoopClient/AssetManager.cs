@@ -163,7 +163,8 @@ namespace SkyCoop
 
                     if (gi.m_FlareItem)
                     {
-                        if(Style == 0)
+                        // Only a lit flare burns down, an unlit one never expires.
+                        if (Style == 1)
                         {
                             if (ModMain.Client.m_LastServerTime > TimeFinishAt)
                             {
@@ -192,7 +193,7 @@ namespace SkyCoop
                     }
                     if (gi.m_TorchItem)
                     {
-                        if (Style == 0)
+                        if (Style == 1)
                         {
                             if (ModMain.Client.m_LastServerTime > TimeFinishAt)
                             {
@@ -224,6 +225,11 @@ namespace SkyCoop
                         }
                     }
 
+                    if (gi.m_SnareItem)
+                    {
+                        SnareSync.ApplyVisual(gi.m_SnareItem, SnareSync.GetState(Style, TimeFinishAt));
+                    }
+
                     Collider Collider = gi.gameObject.GetComponent<Collider>();
 
                     if(Collider == null)
@@ -249,6 +255,7 @@ namespace SkyCoop
                             && ComName != Il2CppType.Of<GearCookingVisual>().Name
                             && ComName != Il2CppType.Of<Bed>().Name
                             && ComName != Il2CppType.Of<Container>().Name
+                            && ComName != Il2CppType.Of<SnareItem>().Name
                             && ComName != Il2CppType.Of<FlareItem>().Name
                             && ComName != Il2CppType.Of<FlareIntensity>().Name
                             && ComName != Il2CppType.Of<TorchItem>().Name

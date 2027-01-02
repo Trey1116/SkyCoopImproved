@@ -12,6 +12,11 @@ namespace SkyCoop
         public static int m_LocalPort = 37856;
         public static int m_Protocol = 1;
 
+        // The host only answers join requests from its main thread, so it can't answer while its game is frozen on a loading screen.
+        // LiteNetLib gives up after about 5 seconds by default, which is shorter than many loads.
+        public const int c_ConnectRetryDelayMs = 500;
+        public const int c_ConnectTimeoutSeconds = 30;
+
         public class DelayedPackage
         {
             public int m_PackID = 0;
@@ -103,21 +108,38 @@ namespace SkyCoop
             { (int)Packet.Type.ClientHarvest, ClientHandle.ClientHarvest },
             { (int)Packet.Type.ClientBreakDown, ClientHandle.ClientBreakDown },
             { (int)Packet.Type.ClientWaterSourceInteraction, ClientHandle.ClientWaterSourceInteraction },
+            { (int)Packet.Type.ClientIceHoleState, ClientHandle.ClientIceHoleState },
+            { (int)Packet.Type.ClientSnowShelterState, ClientHandle.ClientSnowShelterState },
+            { (int)Packet.Type.ClientSnowShelterRemoved, ClientHandle.ClientSnowShelterRemoved },
+            { (int)Packet.Type.ServerCougarThreat, CougarHook.HandleThreat },
             { (int)Packet.Type.ServerAnimalControlRequest, ClientHandle.ServerAnimalControlRequest },
             { (int)Packet.Type.ClientAnimalControlReply, ClientHandle.ClientAnimalControlReply },
             { (int)Packet.Type.ServerAnimalRemoved, ClientHandle.ServerAnimalRemoved },
             { (int)Packet.Type.ClientAnimalDamage, ClientHandle.ClientAnimalDamage },
             { (int)Packet.Type.ClientAnimalAddArrow, ClientHandle.ClientAnimalAddArrow },
-            { (int)Packet.Type.ClientAnimalCorpse, ClientHandle.ClientAnimalCorpse },
+            { (int)Packet.Type.ServerCarcassState, ClientHandle.ServerCarcassState },
+            { (int)Packet.Type.ServerCarcassRemoved, ClientHandle.ServerCarcassRemoved },
         };
 
+        // Never throws, see EventGuard.
         public static void ExecutePacketEvent(int PacketID, NetDataReader Reader)
         {
             PacketHandler Handle;
 
             if (s_packetHandlers.TryGetValue(PacketID, out Handle))
             {
-                Handle(Reader);
+                try
+                {
+                    Handle(Reader);
+                }
+                catch (Exception e)
+                {
+                    string Message = EventGuard.Describe(EventGuard.PacketName(PacketID), e);
+                    if (Message != null)
+                    {
+                        Logger.Log(ConsoleColor.Red, Message);
+                    }
+                }
             }
         }
 
@@ -132,6 +154,7 @@ namespace SkyCoop
         public float m_LastServerTime = 0;
 
         public bool m_IsReady = false;
+        public JoinProgress m_Join = new JoinProgress();
         public int GetMyId()
         {
             if (m_MyEndPoint == null)
@@ -157,6 +180,8 @@ namespace SkyCoop
                 m_Instance.Stop();
                 PlayersManager.DestoryPlayers();
             };
+            m_Listener.PeerConnectedEvent += peer => m_Join.OnConnected();
+
             m_Listener.NetworkLatencyUpdateEvent += (peer, ping) =>
             {
                 //Logger.Log(ConsoleColor.Cyan, "Ping to host: " + ping);
@@ -166,6 +191,7 @@ namespace SkyCoop
             {
                 Logger.Log(ConsoleColor.Red, "Disconnected: " + message.Reason);
 
+                bool OtherBuild = UpdateOnJoin.TryGetHostBuild(message, out int HostBuild);
                 string Message = "Unknown reason";
 
                 if (message.Reason == DisconnectReason.RemoteConnectionClose)
@@ -234,7 +260,14 @@ namespace SkyCoop
                 Dispose();
                 ModMain.Client = new Client();
                 MenuHook.RemovePleaseWait();
-                MenuHook.OnDisconnected(Message);
+                if (OtherBuild)
+                {
+                    UpdateOnJoin.OnHostHasOtherBuild(HostBuild);
+                }
+                else
+                {
+                    MenuHook.OnDisconnected(Message);
+                }
                 if (uConsole.m_Instance == null)
                 {
                     DebugConsole.ReimplementConsole();
@@ -271,12 +304,25 @@ namespace SkyCoop
         public void Dispose()
         {
             m_IsReady = false;
+            StaminaFix.ClearUnlimitedSprint();
 
             if(m_Instance != null)
             {
                 m_Instance.Stop();
             }
             GC.Collect();
+        }
+
+        // Leaves the server on our own, with a reason for the host's log.
+        public void DisconnectWithReason(string Reason)
+        {
+            NetDataWriter Writer = new NetDataWriter();
+            Writer.Put(Reason);
+            m_Instance.DisconnectAll(Writer.Data, 0, Writer.Length);
+
+            PlayersManager.DestoryPlayers();
+            Dispose();
+            ModMain.Client = new Client();
         }
 
         public string GetServerAddress()
@@ -312,6 +358,8 @@ namespace SkyCoop
             int Port = m_ConnectPort;
             string IP = "127.0.0.1";
 
+            address = address?.Trim();
+
             if (!string.IsNullOrEmpty(address))
             {
                 if (address.Contains(":"))
@@ -319,8 +367,13 @@ namespace SkyCoop
                     char seperator = Convert.ToChar(":");
 
                     string[] sliced = address.Split(seperator);
-                    IP = sliced[0];
-                    Port = int.Parse(sliced[1]);
+                    IP = sliced[0].Trim();
+                    if (!int.TryParse(sliced[1], out Port) || Port < 1 || Port > 65535)
+                    {
+                        Logger.Log(ConsoleColor.Red, "Can't connect, invalid port in address: " + address);
+                        MenuHook.DoOKMessage("Connection failed", "Invalid port: " + sliced[1]);
+                        return;
+                    }
                 } else
                 {
                     IP = address;
@@ -332,11 +385,28 @@ namespace SkyCoop
 
         public void ConnectToServer(string ip, int port, string key = Packet.c_Key)
         {
-            MenuHook.DoPleaseWait("Connecting...", "Trying to connect to "+ip+":"+port);
+            MenuHook.DoPleaseWait("Connecting...", $"Trying to connect to {ip}:{port}\nThis can take up to {c_ConnectTimeoutSeconds} seconds if the host is still loading.");
             Logger.Log($"Trying to connect to {ip}:{port} with key: {key}");
             Logger.Log("m_Instance.DisconnectTimeout "+ m_Instance.DisconnectTimeout);
-            m_Instance.Start();
-            m_MyEndPoint = m_Instance.Connect(ip, port, key);
+            m_Instance.ReconnectDelay = c_ConnectRetryDelayMs;
+            m_Instance.MaxConnectAttempts = c_ConnectTimeoutSeconds * 1000 / c_ConnectRetryDelayMs;
+
+            try
+            {
+                m_Instance.Start();
+                NetDataWriter Request = new NetDataWriter();
+                Request.Put(key);
+                Request.Put(ModBuild.Number); // Hosts without the updater ignore this.
+                m_MyEndPoint = m_Instance.Connect(ip, port, Request);
+            }
+            catch (Exception e)
+            {
+                // Connect throws if the address can't be resolved. Without this the "Connecting..." box never closes.
+                Logger.Log(ConsoleColor.Red, $"Can't connect to {ip}:{port}: {e}");
+                m_Instance.Stop();
+                MenuHook.RemovePleaseWait();
+                MenuHook.DoOKMessage("Connection failed", e.Message);
+            }
         }
 
         public void ConnectToServerVoice(int port)

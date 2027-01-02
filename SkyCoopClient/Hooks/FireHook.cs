@@ -773,17 +773,6 @@ namespace SkyCoopClient
             }
         }
 
-        [HarmonyLib.HarmonyPatch(typeof(Panel_Cooking), "OnCookRecipe")]
-        private static class Panel_Cooking_OnCookRecipe
-        {
-            private static void Postfix(Panel_Cooking __instance, RecipeData recipe)
-            {
-                if (!ModMain.IsMultiplayer()) { return; }
-
-                GameManager.GetTimeOfDayComponent().SetDayLengthScale(1.003f);
-            }
-        }
-
         [HarmonyLib.HarmonyPatch(typeof(Panel_CookWater), "OnDoActionSecondary")]
         private static class Panel_CookWater_OnDoActionSecondary
         {
@@ -1852,12 +1841,7 @@ namespace SkyCoopClient
 
             if (Visual.m_CookingVisual)
             {
-                float PassTimeSeconds = Visual.m_CookingVisual.GetPassTimeSeconds();
-                if(PassTimeSeconds > 0)
-                {
-                    SleepHook.s_DesiredTimeToSleep = PassTimeSeconds;
-                    SleepHook.DoPassTime();
-                }
+                CookingSkip.Start(Visual.m_CookingVisual);
             }
         }
     }

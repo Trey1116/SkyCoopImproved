@@ -9,6 +9,8 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using System.Xml.Linq;
@@ -20,7 +22,9 @@ namespace SkyCoopServer
     {
         public const float c_AnimalsSyncDistance = 250f;
         public const float c_AnimalsRetakeMinDistance = 5;
+        public const float c_AnimalsRespawnMinPlayerDistance = 150f; // Don't bring killed animals back in front of players
         public const float c_AnimalRetakeCooldown = 10;
+        public const int c_AiStateStunned = 20; // AiMode.Stunned of the game
         
         public class ServerConfig
         {
@@ -34,6 +38,7 @@ namespace SkyCoopServer
             public string m_SceneToSpawn = "";
             public string m_GameMode = "Sandbox";
             public bool m_CheatsAllowed = true;
+            public bool m_Cougars = true; // Only the server uses it
         }
 
         public class ServerConfigJSON
@@ -45,6 +50,7 @@ namespace SkyCoopServer
             public int VoicePort { get; set; }
             public string ExperienceMode { get; set; }
             public bool Cheats { get; set; }
+            public bool Cougars { get; set; } = true;
 
             public ServerConfig Load()
             {
@@ -106,6 +112,7 @@ namespace SkyCoopServer
                 }
 
                 CFG.m_CheatsAllowed = Cheats;
+                CFG.m_Cougars = Cougars;
 
                 return CFG;
             }
@@ -113,7 +120,8 @@ namespace SkyCoopServer
 
         public const int c_SpeedUpHours = 12;
         public const int c_SpeedUpHoursMinutes = 720;
-        public const int c_SpeedUpRealSecondsDuration = 30;
+        // 12 hours at c_SpeedUpTimeScale: (12 * 3600) / (12 * 100). Has to match, or clients run ahead of the server clock.
+        public const int c_SpeedUpRealSecondsDuration = 36;
         public const int c_SpeedUpTimeScale = 100;
 
         public class MapData
@@ -412,6 +420,12 @@ namespace SkyCoopServer
                             }
                         }
                     }
+                    // Handled as ordinary spawns, cougars would be there from day one. CougarSync opens the ones it knows.
+                    foreach (SceneAnimalSpawns Data in Inst.m_AnimalSpawns.Values)
+                    {
+                        Data.RemoveUnknownCougarSpawns();
+                    }
+
                     // Оптимизация для будущиего поиска для респавнов предметов
                     foreach (var item in Inst.m_AnimalSpawns)
                     {
@@ -501,6 +515,16 @@ namespace SkyCoopServer
             public string m_PlayerName = "Player";
             public int m_PlayerID = 0;
             public int m_VoiceChatID = -1;
+            public bool m_CantLoadCougars = false; // No DLC, see CougarSync
+            public string m_LastRegion = ""; // Last place outside, see CougarSync
+
+            // See JoinWatch
+            public DateTime m_ConnectedAt = DateTime.UtcNow;
+            public JoinStage m_JoinStage = JoinStage.Connected;
+            public DateTime m_JoinStageSince = DateTime.UtcNow;
+            public int m_NextJoinWarning = JoinWatch.c_FirstWarningSeconds;
+            public bool m_ReachedWorld = false;
+
             public PlayerVisualData m_VisualData = new PlayerVisualData();
 
             public Vector3 m_Position = new Vector3(0, 0, 0);
@@ -529,7 +553,9 @@ namespace SkyCoopServer
 
             public GamePlayState m_GamePlayState = GamePlayState.Unassigned;
 
-            public bool m_IsWorking = false;
+
+            // True from the moment a living player starts loading another scene until the server gives them a new state.
+            public bool m_IsChangingScene = false;
 
             public enum GamePlayState
             {
@@ -547,6 +573,7 @@ namespace SkyCoopServer
             public void SetGameplayState(GamePlayState State, Server ServerInstance)
             {
                 m_GamePlayState = State;
+                m_IsChangingScene = false;
                 Logger.Log($"[DataStr.PlayerData] Client {m_PlayerName} new gamepaly state {m_GamePlayState}");
                 m_InteractionGUID = "";
                 ServerInstance.m_PlayersData.SetPlayerCarSeatGUID(this, "");
@@ -1152,6 +1179,8 @@ namespace SkyCoopServer
             public Dictionary<string, bool> m_BreakDowns = new Dictionary<string, bool>();
             public Dictionary<string, HarvestableData> m_Harvestables = new Dictionary<string, HarvestableData>();
             public Dictionary<string, WaterSourceData> m_WaterSources = new Dictionary<string, WaterSourceData>();
+            public Dictionary<string, IceHoleState> m_IceHoles = new Dictionary<string, IceHoleState>();
+            public Dictionary<string, SnowShelterState> m_SnowShelters = new Dictionary<string, SnowShelterState>();
             public Dictionary<string, RadialSpawnSaveData> m_RadialSpawnsData = new Dictionary<string, RadialSpawnSaveData>();
 
             public Dictionary<string, PropData> m_Props = new Dictionary<string, PropData>();
@@ -1160,6 +1189,7 @@ namespace SkyCoopServer
             public Dictionary<string, FallingProp> m_FallingProps = new Dictionary<string, FallingProp>();
             public Dictionary<string, AnimalEntity> m_Animals = new Dictionary<string, AnimalEntity>();
             public Dictionary<string, SpawnRegionInstance> m_AnimalSpawners = new Dictionary<string, SpawnRegionInstance>();
+            public Dictionary<string, CarcassData> m_Carcasses = new Dictionary<string, CarcassData>();
 
             public DangerCircleConfig m_ZoneConfig = null;
             public DangerCircleData m_ActiveZone = null;
@@ -1183,9 +1213,12 @@ namespace SkyCoopServer
                 public Dictionary<string, bool> BreakDowns { get; set; }
                 public List<HarvestableData.SaveData> Harvestables { get; set; }
                 public List<WaterSourceData.SaveData> WaterSources { get; set; }
+                public List<IceHoleState> IceHoles { get; set; }
+                public List<SnowShelterState> SnowShelters { get; set; }
                 public List<RadialSpawnSaveData> RadialSpawnsData { get; set; }
                 public List<SpawnRegionInstance.SaveData> SpawnRegions { get; set; }
                 public List<AnimalEntity.SaveData> Animals { get; set; }
+                public List<CarcassData.SaveData> Carcasses { get; set; }
             }
 
             public SaveData Save()
@@ -1237,6 +1270,8 @@ namespace SkyCoopServer
                 {
                     data.WaterSources.Add(source.Save());
                 }
+                data.IceHoles = m_IceHoles.Values.ToList();
+                data.SnowShelters = m_SnowShelters.Values.ToList();
                 data.RadialSpawnsData = new List<RadialSpawnSaveData>();
                 foreach (RadialSpawnSaveData spawner in m_RadialSpawnsData.Values.ToList())
                 {
@@ -1251,6 +1286,11 @@ namespace SkyCoopServer
                 foreach (AnimalEntity animal in m_Animals.Values.ToList())
                 {
                     data.Animals.Add(animal.Save());
+                }
+                data.Carcasses = new List<CarcassData.SaveData>();
+                foreach (CarcassData carcass in m_Carcasses.Values.ToList())
+                {
+                    data.Carcasses.Add(carcass.Save());
                 }
                 return data;
             }
@@ -1337,6 +1377,21 @@ namespace SkyCoopServer
                         m_WaterSources.Add(Source.m_GUID, Source);
                     }
                 }
+                if (data.IceHoles != null)
+                {
+                    foreach (IceHoleState Hole in data.IceHoles)
+                    {
+                        m_IceHoles[Hole.GUID] = Hole;
+                    }
+                }
+                if (data.SnowShelters != null)
+                {
+                    foreach (SnowShelterState Shelter in data.SnowShelters)
+                    {
+                        Shelter.Sanitize();
+                        m_SnowShelters[Shelter.GUID] = Shelter;
+                    }
+                }
                 if (data.RadialSpawnsData != null)
                 {
                     foreach (RadialSpawnSaveData saveData in data.RadialSpawnsData)
@@ -1361,7 +1416,25 @@ namespace SkyCoopServer
                     foreach (AnimalEntity.SaveData saveData in data.Animals)
                     {
                         AnimalEntity Animal = new AnimalEntity(saveData);
+                        // Old saves can hold cougars that have been there from day one
+                        if (AnimalEntity.IsCougarPrefab(Animal.m_Prefab) && !Animal.m_Summoned && !ServerInstance.m_Cougars.IsZoneOpen(Animal.m_SpawnerGUID))
+                        {
+                            continue;
+                        }
                         m_Animals.Add(Animal.m_GUID, Animal);
+                    }
+                }
+                // Count them again, as some may have been left out
+                foreach (SpawnRegionInstance Spawner in m_AnimalSpawners.Values.Where(Spawner => Spawner.m_Data.IsCougarSpawn()))
+                {
+                    Spawner.m_Spawned = Spawner.m_RespawnPending + m_Animals.Values.Count(Animal => !Animal.m_Summoned && Animal.m_SpawnerGUID == Spawner.m_Data.GUID);
+                }
+                if (data.Carcasses != null)
+                {
+                    foreach (CarcassData.SaveData saveData in data.Carcasses)
+                    {
+                        CarcassData Carcass = new CarcassData(saveData);
+                        m_Carcasses[Carcass.m_GUID] = Carcass;
                     }
                 }
                 HandleAnimalSpawnersUpdate(ServerInstance);
@@ -1594,7 +1667,11 @@ namespace SkyCoopServer
 
                 foreach (SpawnRegionInstance Inst in m_AnimalSpawners.Values)
                 {
-                    if(Inst.m_RandomBase == null)
+                    if (Inst.m_Data.IsCougarSpawn())
+                    {
+                        Inst.m_Active = ServerInstance.m_Cougars.IsZoneOpen(Inst.m_Data.GUID);
+                    }
+                    else if(Inst.m_RandomBase == null)
                     {
                         Inst.m_Active = RNG.Range(0, 100) < Inst.m_Data.ChanceActive;
                     }
@@ -1660,7 +1737,12 @@ namespace SkyCoopServer
                                         if (RandomValue <= CumulativeWeight)
                                         {
                                             IndexToRemove = i2;
-                                            Inst.m_Active = true;
+                                            // Switch on the spawner that was picked, not the one the loop is on
+                                            SpawnRegionInstance Picked = null;
+                                            if (m_AnimalSpawners.TryGetValue(Element.Spawn.GUID, out Picked))
+                                            {
+                                                Picked.m_Active = true;
+                                            }
                                             break;
                                         }
                                     }
@@ -1678,6 +1760,18 @@ namespace SkyCoopServer
                                     InstOther.m_Active = false;
                                 }
                             }
+                            if (ServerInstance.m_Timeline != null)
+                            {
+                                // Remember when the group was rolled, RerollAfterGameHours counts from here
+                                foreach (AnimalSpawnElementData Element in Inst.m_RandomBase.SpawnRegions)
+                                {
+                                    SpawnRegionInstance Member = null;
+                                    if (m_AnimalSpawners.TryGetValue(Element.Spawn.GUID, out Member))
+                                    {
+                                        Member.m_LastStateChangeTime = ServerInstance.m_Timeline.m_ElapsedInGameHours;
+                                    }
+                                }
+                            }
                             AlreadyRolledThisBase.Add(Inst.m_RandomBase.GUID, true);
                         }
                     }
@@ -1689,13 +1783,7 @@ namespace SkyCoopServer
                         {
                             CurrentTime = ServerInstance.m_Timeline.m_ElapsedInGameHours;
                         }
-                        if(Inst.m_NextRespawnAllowed != 0 && Inst.m_RespawnPending > 0)
-                        {
-                            if(Inst.m_NextRespawnAllowed < CurrentTime)
-                            {
-                                Inst.OnRespawned(CurrentTime, ServerInstance.m_Config.m_ExperienceMode);
-                            }
-                        }
+                        Inst.ProcessRespawns(CurrentTime, ServerInstance.m_Config.m_ExperienceMode);
                     }
                 }
                 //SkyCoopServer.Logger.Log($"Animal spawns updated");
@@ -1826,6 +1914,15 @@ namespace SkyCoopServer
                 }
             }
 
+            public static bool IsEnabledForXP(List<string> EnabledForXP, List<string> DisabledForXP, string ExperienceMode)
+            {
+                if (EnabledForXP != null && EnabledForXP.Count > 0 && !EnabledForXP.Contains(ExperienceMode))
+                {
+                    return false;
+                }
+                return DisabledForXP == null || !DisabledForXP.Contains(ExperienceMode);
+            }
+
             public void SpawnGears(Server ServerInstance, DataStr.SceneLootSpawns LootData)
             {
                 if (LootData != null)
@@ -1903,9 +2000,9 @@ namespace SkyCoopServer
                                     {
                                         IndexToRemove = i2;
 
-                                        bool Spawn = true;
+                                        bool Spawn = IsEnabledForXP(Gear.EnabledForXP, Gear.DisabledForXP, ServerInstance.m_Config.m_ExperienceMode);
 
-                                        if (Gear.Chance < 99f)
+                                        if (Spawn && Gear.Chance < 99f)
                                         {
                                             Spawn = RNG.Range(0f, 100) < Gear.Chance * LootSpawnChanceScaler;
                                         }
@@ -1989,9 +2086,9 @@ namespace SkyCoopServer
                                     if (RandomValue <= CumulativeWeight)
                                     {
                                         IndexToRemove = i2;
-                                        bool Spawn = true;
+                                        bool Spawn = IsEnabledForXP(Gear.EnabledForXP, Gear.DisabledForXP, ServerInstance.m_Config.m_ExperienceMode);
 
-                                        if(Gear.Chance < 99f)
+                                        if (Spawn && Gear.Chance < 99f)
                                         {
                                             Spawn = RNG.Range(0f, 100) < Gear.Chance * LootSpawnChanceScaler;
                                         }
@@ -2013,6 +2110,11 @@ namespace SkyCoopServer
                     }
                     foreach (LooseGearSpawn Spawner in LootData.LooseGearSpawns)
                     {
+                        if (!IsEnabledForXP(Spawner.EnabledForXP, Spawner.DisabledForXP, ServerInstance.m_Config.m_ExperienceMode))
+                        {
+                            continue;
+                        }
+
                         bool Spawn = true;
                         if (Spawner.Chance < 99f)
                         {
@@ -3947,12 +4049,33 @@ namespace SkyCoopServer
                 }
             }
 
+            // The gear spawn files can list one scene several times with the same spawns in it.
+            // Only add the spawns this scene doesn't have yet, so its loot isn't multiplied.
             public void Join(SceneLootSpawns Other)
             {
                 if(Other != null)
                 {
-                    Clone(Other);
+                    PrefabSpawns.AddRange(GetNewSpawns(PrefabSpawns, Other.PrefabSpawns));
+                    RandomSpawnObjects.AddRange(GetNewSpawns(RandomSpawnObjects, Other.RandomSpawnObjects));
+                    LooseGearSpawns.AddRange(GetNewSpawns(LooseGearSpawns, Other.LooseGearSpawns));
+                    RadialSpawns.AddRange(GetNewSpawns(RadialSpawns, Other.RadialSpawns));
+                    SpawnGearVariants.AddRange(GetNewSpawns(SpawnGearVariants, Other.SpawnGearVariants));
                 }
+            }
+
+            private static List<T> GetNewSpawns<T>(List<T> Existing, List<T> Added)
+            {
+                if (Added == null)
+                {
+                    return new List<T>();
+                }
+
+                JsonSerializerOptions Options = new JsonSerializerOptions
+                {
+                    NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
+                };
+                HashSet<string> Known = new HashSet<string>(Existing.Select(Spawn => JsonSerializer.Serialize(Spawn, Options)));
+                return Added.Where(Spawn => !Known.Contains(JsonSerializer.Serialize(Spawn, Options))).ToList();
             }
         }
 
@@ -3976,6 +4099,15 @@ namespace SkyCoopServer
                 if (CloneFrom.RandomSpawnObjects != null)
                 {
                     RandomSpawnObjects.AddRange(new List<RandomAnimalSpawnObjectData>(CloneFrom.RandomSpawnObjects));
+                }
+            }
+
+            public void RemoveUnknownCougarSpawns()
+            {
+                Spawns.RemoveAll(Spawn => Spawn.IsCougarSpawn() && !CougarSync.IsKnownZone(Spawn.GUID));
+                foreach (RandomAnimalSpawnObjectData Base in RandomSpawnObjects)
+                {
+                    Base.SpawnRegions.RemoveAll(Element => Element.Spawn.IsCougarSpawn());
                 }
             }
 
@@ -4209,16 +4341,61 @@ namespace SkyCoopServer
             }
             public SpawnRegionDifficultySetting GetDifficulty(string DifficultyName)
             {
-                if(DifficultyName == "Misery")
+                string RowName = GetSpawnLevelRow(DifficultyName);
+
+                if (RowName == "VeryHigh" && !Difficulty.ContainsKey(RowName))
                 {
-                    DifficultyName = "Interloper";
+                    RowName = "Pilgrim";
+                }
+                if (!Difficulty.ContainsKey(RowName))
+                {
+                    RowName = "Stalker";
+                }
+                return Difficulty[RowName];
+            }
+
+            // The game stores these numbers by wildlife level (None, Low, Medium, High, VeryHigh), not by difficulty,
+            // but the spawn data files have them named after difficulties:
+            // Interloper = None, Stalker = Low, Voyageur = Medium, Pilgrim = High.
+            // Files made before VeryHigh was exported don't have that row, High is used instead.
+            private string GetSpawnLevelRow(string DifficultyName)
+            {
+                const string Low = "Stalker";
+                const string Medium = "Voyageur";
+                const string High = "Pilgrim";
+                const string VeryHigh = "VeryHigh";
+
+                string Prefab = "";
+                int BestWeight = -1;
+                foreach (SpawnRegionAnimal Animal in Animals)
+                {
+                    if (Animal.Weight > BestWeight && !string.IsNullOrEmpty(Animal.NormalPrefab))
+                    {
+                        BestWeight = Animal.Weight;
+                        Prefab = Animal.NormalPrefab;
+                    }
                 }
 
-                if (!Difficulty.ContainsKey(DifficultyName))
+                if (Prefab.Contains("Cougar")) // Has its own rules in the game, not a wildlife level
                 {
-                    return Difficulty["Stalker"];
+                    return DifficultyName == "Misery" ? "Interloper" : DifficultyName;
                 }
-                return Difficulty[DifficultyName];
+
+                bool IsPrey = Prefab.Contains("Rabbit") || Prefab.Contains("Ptarmigan")
+                    || Prefab.Contains("Doe") || Prefab.Contains("Stag") || Prefab.Contains("Deer");
+
+                switch (DifficultyName)
+                {
+                    case "Pilgrim":
+                        return IsPrey ? VeryHigh : Low;
+                    case "Voyageur":
+                        return IsPrey ? High : Medium;
+                    case "Interloper":
+                    case "Misery":
+                        return IsPrey ? Low : High;
+                    default: // Stalker
+                        return IsPrey ? Medium : VeryHigh;
+                }
             }
 
             public void AddPoint(float x, float y, float z)
@@ -4255,8 +4432,18 @@ namespace SkyCoopServer
                 return null;
             }
 
+            public bool IsCougarSpawn()
+            {
+                return Animals != null && Animals.Any(Animal => Animal != null && AnimalEntity.IsCougarPrefab(Animal.NormalPrefab));
+            }
+
             public float GetRespawnTime(string DifficultyName)
             {
+                if (IsCougarSpawn())
+                {
+                    CougarSync.Settings Cougar = CougarSync.GetSettings(DifficultyName);
+                    return Cougar != null ? Cougar.RespawnCooldownDays * 24 : 0;
+                }
                 SpawnRegionDifficultySetting Setting = GetDifficulty(DifficultyName);
                 if(Setting != null)
                 {
@@ -4342,6 +4529,11 @@ namespace SkyCoopServer
                 }
             }
 
+            public static bool IsCougarPrefab(string Prefab)
+            {
+                return Prefab != null && Prefab.StartsWith("WILDLIFE_Cougar", StringComparison.OrdinalIgnoreCase);
+            }
+
             public AnimalEntity() { }
             public AnimalEntity(SaveData saveData)
             {
@@ -4420,7 +4612,7 @@ namespace SkyCoopServer
                         if (ServerInstance.m_Timeline != null)
                         {
                             float ElapsedHours = ServerInstance.m_Timeline.m_ElapsedInGameHours - m_LastUpdated;
-                            if (ElapsedHours > 2f)
+                            if (ElapsedHours > 2f && !m_IsBleeding) // Wounded animal stays where it was, someone may be tracking it
                             {
                                 if(Scene != null)
                                 {
@@ -4444,7 +4636,7 @@ namespace SkyCoopServer
                             {
                                 m_BleedingMinutes += ElapsedHours * 60;
 
-                                if(m_BleedingMinutes > m_BleedingMinutesMax)
+                                if(m_BleedingMinutesMax > 0 && m_BleedingMinutes > m_BleedingMinutesMax)
                                 {
                                     SkyCoopServer.Logger.Log($"{m_Prefab} {m_GUID} got bleed to death after {ElapsedHours} hours of being inactive.");
                                     Damage(ServerInstance, Scene, 10000f);
@@ -4498,6 +4690,11 @@ namespace SkyCoopServer
                 float BestDistance = float.PositiveInfinity;
                 List<NetPeer> peers = new List<NetPeer>();
                 ServerInstance.m_Instance.GetConnectedPeers(peers);
+                if (IsCougarPrefab(m_Prefab))
+                {
+                    // Players whose game can't load a cougar must not get to run one, it would freeze for everybody else
+                    peers.RemoveAll(peer => ServerInstance.GetPlayerDataByNetPeer(peer)?.m_CantLoadCougars == true);
+                }
                 foreach (NetPeer peer in peers)
                 {
                     PlayerData Player = ServerInstance.GetPlayerDataByNetPeer(peer);
@@ -4510,6 +4707,19 @@ namespace SkyCoopServer
                             BestDistance = Distance;
                             NewClosestPlayer = Player.m_PlayerID;
                         }
+                    }
+                }
+
+                if (m_IsBeingHeld)
+                {
+                    if (IsHolderHere(ServerInstance, Scene)) // Never take it out of hands
+                    {
+                        NewClosestPlayer = m_Owner;
+                        BestDistance = 0;
+                    }
+                    else
+                    {
+                        m_IsBeingHeld = false;
                     }
                 }
 
@@ -4587,7 +4797,7 @@ namespace SkyCoopServer
                             {
                                 if(Player.m_GamePlayState == PlayerData.GamePlayState.Alive)
                                 {
-                                    ServerSend.SendAnimalControlRequest(peer, Prefab, m_GUID, m_SpawnerGUID, m_Position, m_Rotation, m_AiState, m_IsBleeding, m_Health, m_BleedingMinutes, m_AiStatePrevious, m_SpawnPos);
+                                    ServerSend.SendAnimalControlRequest(peer, Prefab, m_GUID, m_SpawnerGUID, m_Position, m_Rotation, m_AiState, m_IsBleeding, m_Health, m_BleedingMinutes, m_AiStatePrevious, m_SpawnPos, m_BleedingMinutesMax);
                                 }
                             }
                             else
@@ -4603,6 +4813,40 @@ namespace SkyCoopServer
                 }
             }
 
+            private bool IsHolderHere(Server ServerInstance, SceneData Scene)
+            {
+                return ServerInstance.m_PlayersData.GetPlayersOnScene(Scene.m_SceneName)
+                    .Any(Player => Player.m_PlayerID == m_Owner && Player.m_GamePlayState == PlayerData.GamePlayState.Alive);
+            }
+
+            // Only the owner's game runs the animal, so whoever picks it up has to become the owner first
+            public bool TryPickUp(Server ServerInstance, SceneData Scene, NetPeer Client, PlayerData Player)
+            {
+                if (!m_Active || m_Health <= 0)
+                {
+                    return false;
+                }
+
+                if (m_Owner != Player.m_PlayerID) // The owner knows better than us if it is still stunned
+                {
+                    if (m_AiState != c_AiStateStunned)
+                    {
+                        return false;
+                    }
+                    if (m_IsBeingHeld && IsHolderHere(ServerInstance, Scene))
+                    {
+                        return false;
+                    }
+
+                    m_Owner = Player.m_PlayerID;
+                    m_RetakeCooldown = c_AnimalRetakeCooldown;
+                    bool IsAurora = ServerInstance.m_Weather != null && ServerInstance.m_Weather.IsAurora();
+                    ServerSend.SendAnimalControlRequest(Client, GetPrefabName(IsAurora), m_GUID, m_SpawnerGUID, m_Position, m_Rotation, m_AiState, m_IsBleeding, m_Health, m_BleedingMinutes, m_AiStatePrevious, m_SpawnPos, m_BleedingMinutesMax);
+                }
+                m_IsBeingHeld = true;
+                return true;
+            }
+
             public bool EverEncounted()
             {
                 return m_AiState != -1;
@@ -4614,7 +4858,11 @@ namespace SkyCoopServer
             // Хз кому я это пишу, вдруг кто-то будет потом популяцию редактировать
             public bool CanDespawn(float CurrentTime)
             {
-                if (EverEncounted() || (!m_IsBleeding && CurrentTime-m_LastUpdated > 5))
+                if (m_Active) // Somebody is next to it right now
+                {
+                    return false;
+                }
+                if (!EverEncounted() || (!m_IsBleeding && CurrentTime-m_LastUpdated > 5))
                 {
                     return true;
                 }
@@ -4645,41 +4893,39 @@ namespace SkyCoopServer
                 }
             }
 
-            public void Death(Server ServerInstance, SceneData Scene)
+            // LeaveCarcass is false if the killer already has the carcass in the inventory
+            public void Death(Server ServerInstance, SceneData Scene, bool LeaveCarcass = true)
             {
                 SpawnRegionInstance Spawner = null;
-                if (Scene.m_AnimalSpawners.TryGetValue(m_SpawnerGUID, out Spawner))
+                if (!m_Summoned && Scene.m_AnimalSpawners.TryGetValue(m_SpawnerGUID, out Spawner))
                 {
                     float CurrentTime = 0;
                     if(ServerInstance.m_Timeline != null)
                     {
                         CurrentTime = ServerInstance.m_Timeline.m_ElapsedInGameHours;
                     }
-                    if (!m_Summoned)
+                    Spawner.OnAnimalDied(CurrentTime, ServerInstance.m_Config.m_ExperienceMode);
+                }
+                bool IsAurora = false;
+                if (ServerInstance.m_Weather != null)
+                {
+                    IsAurora = ServerInstance.m_Weather.IsAurora();
+                }
+                Scene.m_Animals.Remove(m_GUID);
+                Logger.Log(ConsoleColor.DarkRed, $"{m_Prefab} {m_GUID} died");
+                if (!LeaveCarcass)
+                {
+                    foreach (PlayerData Player in ServerInstance.m_PlayersData.GetPlayersOnScene(Scene.m_SceneName))
                     {
-                        Spawner.OnAnimalDied(CurrentTime, ServerInstance.m_Config.m_ExperienceMode);
-                    }
-                    bool IsAurora = false;
-                    if (ServerInstance.m_Weather != null)
-                    {
-                        IsAurora = ServerInstance.m_Weather.IsAurora();
-                    }
-                    List<NetPeer> peers = new List<NetPeer>();
-                    ServerInstance.m_Instance.GetConnectedPeers(peers);
-                    foreach (NetPeer peer in peers)
-                    {
-                        PlayerData Player = ServerInstance.GetPlayerDataByNetPeer(peer);
-                        if (Player != null && Player.m_Scene == Scene.m_SceneName)
+                        NetPeer Peer = ServerInstance.GetClient(Player.m_PlayerID);
+                        if (Peer != null && Player.m_PlayerID != m_Owner)
                         {
-                            //ServerSend.SendAnimalCorpse(peer, GetPrefabName(IsAurora), m_GUID, m_Position, m_Rotation);
-
-                            //TODO: вернуть трупы когда закончу их визуал
-                            ServerSend.SendAnimalRemoved(peer, m_GUID);
+                            ServerSend.SendAnimalRemoved(Peer, m_GUID);
                         }
                     }
-                    Scene.m_Animals.Remove(m_GUID);
-                    Logger.Log(ConsoleColor.DarkRed, $"{m_Prefab} {m_GUID} died");
+                    return;
                 }
+                CarcassSync.OnAnimalDied(ServerInstance, Scene, m_GUID, GetPrefabName(IsAurora), m_Position, m_Rotation, m_Owner);
             }
         }
 
@@ -4719,7 +4965,9 @@ namespace SkyCoopServer
                 saveData.Spawned = m_Spawned;
                 saveData.RespawnPending = m_RespawnPending;
                 saveData.LastStateChangeTime = m_LastStateChangeTime;
-                saveData.NextRespawnAllowed = m_NextRespawnAllowed;
+                // Never-respawning animals have Infinity here. RebornV1 can't read that from a file,
+                // so store the biggest float instead. It is still never reached.
+                saveData.NextRespawnAllowed = Math.Min(m_NextRespawnAllowed, float.MaxValue);
                 return saveData;
             }
 
@@ -4761,14 +5009,54 @@ namespace SkyCoopServer
                 return null;
             }
 
-            public void OnRespawned(float CurrentTime, string Difficulty)
+            // Animals from this spawner that are alive, m_Spawned also counts killed ones until they respawn
+            public int GetAliveCount()
+            {
+                return m_Spawned - m_RespawnPending;
+            }
+
+            // Frees a place for every killed animal whose respawn time has come,
+            // including several at once if nobody was in the area for a long time
+            public void ProcessRespawns(float CurrentTime, string Difficulty)
+            {
+                while (IsRespawnReady(CurrentTime))
+                {
+                    OnRespawned(Difficulty);
+                }
+            }
+
+            public bool IsRespawnReady(float CurrentTime)
+            {
+                return m_RespawnPending > 0 && m_NextRespawnAllowed < CurrentTime;
+            }
+
+            public bool IsPlayerNear(List<Vector3> PlayersPositions)
+            {
+                if (m_Data.Points == null)
+                {
+                    return false;
+                }
+                foreach (Vector3JSON Point in m_Data.Points)
+                {
+                    foreach (Vector3 PlayerPosition in PlayersPositions)
+                    {
+                        if (Vector3.Distance(Point.ToVector(), PlayerPosition) < c_AnimalsRespawnMinPlayerDistance)
+                        {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+
+            public void OnRespawned(string Difficulty)
             {
                 m_RespawnPending--;
                 m_Spawned--;
 
                 if(m_RespawnPending > 0)
                 {
-                    m_NextRespawnAllowed = CurrentTime + m_Data.GetRespawnTime(Difficulty);
+                    m_NextRespawnAllowed += m_Data.GetRespawnTime(Difficulty);
                 }
                 else
                 {
@@ -4780,7 +5068,10 @@ namespace SkyCoopServer
             public void OnAnimalDied(float CurrentTime, string Difficulty)
             {
                 m_RespawnPending++;
-                m_NextRespawnAllowed = CurrentTime + m_Data.GetRespawnTime(Difficulty);
+                if (m_RespawnPending == 1) // Another kill must not restart the timer that is already running
+                {
+                    m_NextRespawnAllowed = CurrentTime + m_Data.GetRespawnTime(Difficulty);
+                }
             }
         }
         public class AnimatorData

@@ -29,6 +29,7 @@ namespace SkyCoop
         {
             Client = new Client();
             Server.OnLogEvent += Logger.HandleServerLog;
+            Server.OnAutoSaved += CharacterAutosave.OnWorldSaved;
 
             DebugConsole.RegisterCommands();
             Settings.Init();
@@ -147,24 +148,39 @@ namespace SkyCoop
             base.OnLateUpdate();
 
             SleepHook.LateUpdate();
+            LongActionHook.LateUpdate();
+            BodyHarvestHook.LateUpdate();
+            IceFishingHook.LateUpdate();
+            SnowShelterHook.LateUpdate();
         }
 
         public override void OnUpdate()
         {
             SetAppBackgroundMode();
+            UpdateOnJoin.Update();
 
             if (Client != null && Client.m_Instance != null)
             {
                 Client.m_Instance.PollEvents();
+                try
+                {
+                    Client.m_Join.Update();
+                }
+                catch (Exception e)
+                {
+                    Client.m_Join.StopWatching(e);
+                }
 
                 if(Client.m_IsReady)
                 {
                     PlayersManager.UpdateLocalPlayer();
+                    CarcassesManager.Update();
                 }
             }
 
             if(Server != null && Server.m_IsReady)
             {
+                Server.m_Config.m_Cougars = Settings.m_Options.m_Cougars;
                 Server.Update();
             }
 
@@ -251,6 +267,7 @@ namespace SkyCoop
             }
 
             WeatherHook.Update();
+            LightingReport.Update();
 
             GearSpawnsRipper.Update();
 
@@ -266,6 +283,8 @@ namespace SkyCoop
                     }
                 }
             }
+
+            CharacterAutosave.Update();
         }
 
         public static string GetCurrentSceneName()
@@ -310,25 +329,43 @@ namespace SkyCoop
             SceneManager.LoadEmptyScene();
         }
 
-        public static void SetupSurvivalSettings(string ExperienceMode, int Seed, string SceneToSpawn = "")
+        // Returns why the player can't get in, or null if they are on their way.
+        public static string SetupSurvivalSettings(string ExperienceMode, int Seed, string SceneToSpawn = "")
         {
             ExperienceModeManager EMM = GameManager.GetExperienceModeManagerComponent();
             GameModeConfig SelectedMode = null;
 
             Il2CppSystem.Collections.Generic.IList<GameModeConfig> GameMods = EMM.GetAvailableGameModes();
-            for (int i = 0; GameMods[i] != null; i++)
+            try
             {
-                if (ExperienceMode == GameMods[i].name)
+                for (int i = 0; GameMods[i] != null; i++)
                 {
-                    SelectedMode = GameMods[i];
-                    break;
+                    if (ExperienceMode == GameMods[i].name)
+                    {
+                        SelectedMode = GameMods[i];
+                        break;
+                    }
                 }
             }
+            catch (Exception e)
+            {
+                // The list has no end marker, so a mode that isn't in it runs past the end.
+                Logger.Log(System.ConsoleColor.Yellow, $"Looked through all game modes without finding {ExperienceMode}: {e.Message}");
+            }
+            if (SelectedMode == null)
+            {
+                return $"The host plays on \"{ExperienceMode}\", and your game doesn't have that mode.";
+            }
+            SaveSystemHook.ClearCharacterData();
             EMM.SetGameModeConfig(SelectedMode);
             MenuHook.s_LastMultiplayerWorldSeed = Seed;
             MenuHook.s_LastMultiplayerGameMode = SelectedMode;
 
-            int SaveIndex = MenuHook.FindSaveForSeed(Seed);
+            string ServerName = GetServerName();
+            MenuHook.s_CharacterServerName = ServerName;
+            MenuHook.s_CharacterSeed = Seed;
+
+            int SaveIndex = MenuHook.FindSaveForSeed(Seed, ServerName);
 
             if(SaveIndex != -1)
             {
@@ -337,10 +374,15 @@ namespace SkyCoop
                 if (Panel)
                 {
                     SaveSlotInfo saveSlotInfo = SaveGameSlotHelper.GetSaveSlotInfo(SaveSlotType.SANDBOX, SaveIndex);
+                    // OnLoadGame does nothing at all with a save like that.
+                    if (!GameManager.SaveGameCanBeLoaded(saveSlotInfo.m_SaveSlotName))
+                    {
+                        return $"The game can't load your character's save for this server ({saveSlotInfo.m_UserDefinedName}).";
+                    }
                     SaveGameSystem.SetCurrentSaveInfo(Episode.One, SaveSlotType.SANDBOX, saveSlotInfo.m_GameId, saveSlotInfo.m_SaveSlotName);
                     Panel.OnLoadGame(SaveSlotType.SANDBOX, SaveIndex);
                     MenuHook.SetMenuOverrideMode(MenuHook.SandboxMenuOverride.Original);
-                    return;
+                    return null;
                 }
             }
 
@@ -385,6 +427,12 @@ namespace SkyCoop
                 }
                 MenuHook.SetMenuOverrideMode(MenuHook.SandboxMenuOverride.Multiplayer);
             }
+            return null;
+        }
+
+        public static string GetServerName()
+        {
+            return (Client != null ? Client.m_Config : new DataStr.ServerConfig()).m_ServerName;
         }
 
         public static string GetNickName()

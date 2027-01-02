@@ -54,7 +54,6 @@ namespace SkyCoop
 
             public int m_BloodLosses = 0;
 
-            public bool m_LastSentWorking = false;
         }
 
         public static Comps.NetworkPlayer ApplyPlayer(GameObject PlayerObj, int PlayerID)
@@ -181,13 +180,13 @@ namespace SkyCoop
 
         public static bool IsCurrentWorking()
         {
-            Panel_Inventory_Examine Panel_Inventory_Examine = InterfaceManager.GetPanel<Panel_Inventory_Examine>();
-            if (Panel_Inventory_Examine)
+            if (LongActionHook.IsWorking())
             {
-                if(Panel_Inventory_Examine.m_ActionInProgressWindow.activeSelf && !Panel_Inventory_Examine.IsReading())
-                {
-                    return true;
-                }
+                return true;
+            }
+            if (CraftingHook.IsActionInProgress(InterfaceManager.GetPanel<Panel_Inventory_Examine>()))
+            {
+                return true;
             }
             Panel_BreakDown Panel_BreakDown = InterfaceManager.GetPanel<Panel_BreakDown>();
             if (Panel_BreakDown)
@@ -201,6 +200,14 @@ namespace SkyCoop
             if (Panel_Crafting)
             {
                 if (Panel_Crafting.IsAcceleratingTime())
+                {
+                    return true;
+                }
+            }
+            Panel_BodyHarvest Panel_BodyHarvest = InterfaceManager.GetPanel<Panel_BodyHarvest>();
+            if (Panel_BodyHarvest)
+            {
+                if (Panel_BodyHarvest.IsAcceleratingTime())
                 {
                     return true;
                 }
@@ -329,7 +336,11 @@ namespace SkyCoop
 
                         if(GameManager.m_PlayerInVehicle && !GameManager.m_PlayerInVehicle.m_InVehicle)
                         {
-                            if (GameManager.m_Rest && GameManager.m_Rest.m_Bed)
+                            if (SnowShelterHook.IsInside())
+                            {
+                                BedTransfrorm = SnowShelterHook.GetOccupied().m_Bed.m_BodyPlacementTransform;
+                            }
+                            else if (GameManager.m_Rest && GameManager.m_Rest.m_Bed)
                             {
                                 BedTransfrorm = GameManager.m_Rest.m_Bed.m_BodyPlacementTransform;
                             }
@@ -396,9 +407,11 @@ namespace SkyCoop
                                     }
                                 }
                             }
-                            if (m_LocalPlayerData.m_GearName != HoldingGear)
+                            int GearVariant = GearLights.GetState(Gi);
+                            if (m_LocalPlayerData.m_GearName != HoldingGear || m_LocalPlayerData.m_GearVariant != GearVariant)
                             {
                                 m_LocalPlayerData.m_GearName = HoldingGear;
+                                m_LocalPlayerData.m_GearVariant = GearVariant;
                                 ClientSend.SendHoldingGear(HoldingGear, m_LocalPlayerData.m_GearVariant);
                             }
                             if (m_LocalPlayerData.m_LastSentCrouch != PM.PlayerIsCrouched())
@@ -406,12 +419,14 @@ namespace SkyCoop
                                 m_LocalPlayerData.m_LastSentCrouch = PM.PlayerIsCrouched();
                                 ClientSend.SendCrouch(m_LocalPlayerData.m_LastSentCrouch);
                             }
-                            if (m_LocalPlayerData.m_LastSentInVehicle != GameManager.GetPlayerInVehicle().m_InVehicle)
-                            {
-                                m_LocalPlayerData.m_LastSentInVehicle = GameManager.GetPlayerInVehicle().m_InVehicle;
-                                ClientSend.SendInVehicle(m_LocalPlayerData.m_LastSentInVehicle);
-                            }
                             Comps.NetworkPlayer.Actions Action = GetCurrentAction();
+                            // There is no room to stand in a snow shelter, so the others see us sit like in a car
+                            bool IsSitting = GameManager.GetPlayerInVehicle().m_InVehicle || (SnowShelterHook.IsInside() && Action != Comps.NetworkPlayer.Actions.Sleep);
+                            if (m_LocalPlayerData.m_LastSentInVehicle != IsSitting)
+                            {
+                                m_LocalPlayerData.m_LastSentInVehicle = IsSitting;
+                                ClientSend.SendInVehicle(IsSitting);
+                            }
                             if(m_LocalPlayerData.m_LastSentAction != Action)
                             {
                                 m_LocalPlayerData.m_LastSentAction = Action;
@@ -439,20 +454,6 @@ namespace SkyCoop
                             {
                                 m_LocalPlayerData.m_BloodLosses = GameManager.GetBloodLossComponent().m_CausesLocIDs.Count;
                                 ClientSend.SendBloodLosses(m_LocalPlayerData.m_BloodLosses);
-                            }
-                            bool CurrentlyWorking = IsCurrentWorking();
-                            if(m_LocalPlayerData.m_LastSentWorking != CurrentlyWorking)
-                            {
-                                m_LocalPlayerData.m_LastSentWorking = CurrentlyWorking;
-                                ClientSend.SendIsWorking(CurrentlyWorking);
-
-                                if (!CurrentlyWorking)
-                                {
-                                    if (GameManager.m_Rest && !GameManager.m_Rest.IsSleeping())
-                                    {
-                                        SleepHook.SetEveryoneIsSleeping(false);
-                                    }
-                                }
                             }
                         }
                     }
@@ -942,6 +943,7 @@ namespace SkyCoop
 
         public static void ExitVehicleForced()
         {
+            SnowShelterHook.ExitForced();
             if (GameManager.GetPlayerInVehicle().m_VehicleDoorUsed)
             {
                 GameManager.GetPlayerInVehicle().m_VehicleDoorUsed = null;
@@ -956,6 +958,8 @@ namespace SkyCoop
             GameManager.GetConditionComponent().m_NeverDie = false;
             s_Spectator = false;
 
+            SnowShelterHook.ExitForced(); // Moves the player, so before the teleport
+            SnowShelterHook.OnRespawn(Position != Vector3.zero);
             if(Position != Vector3.zero)
             {
                 GameManager.GetPlayerManagerComponent().TeleportPlayer(Position, Rotation);
@@ -980,6 +984,9 @@ namespace SkyCoop
 
             ClientSend.SendPosition(Position);
             ClientSend.SendRevived(-2);
+
+            // The server ignores clothing until SendRevived makes us Alive, so anything sent while loading a save was lost.
+            s_ForceUpdateClothing = true;
 
             MenuHook.RemovePleaseWait();
             InterfaceManager.TrySetPanelEnabled<Panel_LifeAfterDeath>(false);
@@ -1008,6 +1015,7 @@ namespace SkyCoop
         {
             PlayersManager.m_LastDamageType = DataStr.DamageType.Unknown;
             PlayersManager.m_LastDamageZone = Comps.PlayerDamageColider.DamageZone.Chest;
+            CarcassesManager.ClosePanel();
             GameManager.GetConditionComponent().m_CurrentHP = 30;
             //GameManager.GetBloodLossComponent().Cure();
             GameManager.GetBloodLossComponent().BloodLossStartOverrideArea(AfflictionBodyArea.Chest, "Knocked down", true, AfflictionOptions.PlayFX);
@@ -1021,6 +1029,7 @@ namespace SkyCoop
 
         public static void Death(DataStr.DamageType DeathCase = DataStr.DamageType.Unknown, Comps.PlayerDamageColider.DamageZone DamageZone = Comps.PlayerDamageColider.DamageZone.Chest)
         {
+            CarcassesManager.ClosePanel();
             ClientSend.SendDeath(DeathCase, false, DamageZone == Comps.PlayerDamageColider.DamageZone.Head);
         }
 
@@ -1031,6 +1040,11 @@ namespace SkyCoop
 
         public static void HandleTryInteract(bool Result)
         {
+            if (CarcassesManager.HandleTryInteract(Result) || AnimalsManager.HandleTryInteract(Result))
+            {
+                return;
+            }
+
             if (s_LastTryInteractionComponent)
             {
                 if (Result)
@@ -1095,10 +1109,21 @@ namespace SkyCoop
                             return;
                         }
                     }
+                    if (s_LastTryInteractionComponent is IceFishingHole)
+                    {
+                        IceFishingHook.OnInteractAllowed(s_LastTryInteractionComponent as IceFishingHole);
+                        return;
+                    }
+                    if (s_LastTryInteractionComponent is SnowShelter)
+                    {
+                        SnowShelterHook.OnInteractAllowed(s_LastTryInteractionComponent as SnowShelter);
+                        return;
+                    }
                 }
                 else
                 {
                     HUDMessage.AddMessage("Failed, interaction blocked by other player!", true, true);
+                    SnowShelterHook.OnInteractDenied();
 
                     if (s_LastTryInteractionComponent)
                     {

@@ -881,6 +881,40 @@ namespace SkyCoopServer
             }
         }
 
+        public void CookGear(SceneData Data, string GearGUID, float Hours)
+        {
+            GearDataContainer GearData = null;
+
+            if (Data.m_Gears.TryGetValue(GearGUID, out GearData))
+            {
+                GearData.m_Visual.AddCookingHours(Hours);
+                //Logger.Log(ConsoleColor.Green, $"{GearData.m_Visual.m_GearName} {GearData.m_Visual.m_CookingResult} {GearData.m_Visual.m_BeingCookedTime}");
+
+                bool SendProgress = true;
+
+                if (GearData.m_Visual.m_CookingResult == "BadWater")
+                {
+                    float TimeToCook = (37.5f / 60f) * GearData.m_Visual.m_Volume;
+
+                    if (GearData.m_Visual.m_BeingCookedTime > TimeToCook)
+                    {
+                        float Overcooked = GearData.m_Visual.m_BeingCookedTime - TimeToCook;
+
+                        GearData.m_Visual.m_CookingResult = "GoodWater";
+
+                        GearData.m_Visual.m_BeingCookedTime = Overcooked;
+                        ServerSend.SendGearVisual(GearData.m_Visual, Data.m_SceneName, m_ServerInstance);
+                        SendProgress = false;
+                    }
+                }
+
+                if (SendProgress)
+                {
+                    ServerSend.SendGearCookingUpdate(GearGUID, GearData.m_Visual.m_BeingCookedTime, Data.m_SceneName, m_ServerInstance);
+                }
+            }
+        }
+
         public void UpdateEverySecond()
         {
             List<NetPeer> peers = new List<NetPeer>();
@@ -936,36 +970,7 @@ namespace SkyCoopServer
                             {
                                 if (!string.IsNullOrEmpty(Slot.m_GearGUID))
                                 {
-                                    GearDataContainer GearData = null;
-
-                                    if (Data.m_Gears.TryGetValue(Slot.m_GearGUID, out GearData))
-                                    {
-                                        GearData.m_Visual.AddCookingHours(ElapseHoursWithFireActive);
-                                        //Logger.Log(ConsoleColor.Green, $"{GearData.m_Visual.m_GearName} {GearData.m_Visual.m_CookingResult} {GearData.m_Visual.m_BeingCookedTime}");
-
-                                        bool SendProgress = true;
-
-                                        if (GearData.m_Visual.m_CookingResult == "BadWater")
-                                        {
-                                            float TimeToCook = (37.5f / 60f) * GearData.m_Visual.m_Volume;
-
-                                            if (GearData.m_Visual.m_BeingCookedTime > TimeToCook)
-                                            {
-                                                float Overcooked = GearData.m_Visual.m_BeingCookedTime - TimeToCook;
-
-                                                GearData.m_Visual.m_CookingResult = "GoodWater";
-
-                                                GearData.m_Visual.m_BeingCookedTime = Overcooked;
-                                                ServerSend.SendGearVisual(GearData.m_Visual, Data.m_SceneName, m_ServerInstance);
-                                                SendProgress = false;
-                                            }
-                                        }
-
-                                        if (SendProgress)
-                                        {
-                                            ServerSend.SendGearCookingUpdate(Slot.m_GearGUID, GearData.m_Visual.m_BeingCookedTime, Data.m_SceneName, m_ServerInstance);
-                                        }
-                                    }
+                                    CookGear(Data, Slot.m_GearGUID, ElapseHoursWithFireActive);
                                 }
                             }
                         }
@@ -1030,12 +1035,31 @@ namespace SkyCoopServer
                     }
                 }
 
+                List<Vector3> PlayersPositions = new List<Vector3>();
+                foreach (NetPeer Peer in peers)
+                {
+                    PlayerData Player = m_ServerInstance.GetPlayerDataByNetPeer(Peer);
+                    if (Player != null && Player.m_Scene == Data.m_SceneName)
+                    {
+                        PlayersPositions.Add(Player.m_Position);
+                    }
+                }
+
                 foreach (SpawnRegionInstance Spawner in Data.m_AnimalSpawners.Values)
                 {
                     if (Spawner.m_Active)
                     {
+                        if (Spawner.IsRespawnReady(CurrentTime) && !Spawner.IsPlayerNear(PlayersPositions))
+                        {
+                            Spawner.ProcessRespawns(CurrentTime, m_ServerInstance.m_Config.m_ExperienceMode);
+                        }
+
                         SpawnRegionDifficultySetting Difficulty = Spawner.m_Data.GetDifficulty(m_ServerInstance.m_Config.m_ExperienceMode);
                         int TargetPopulation = IsNight ? Difficulty.MaxNight : Difficulty.MaxDay;
+                        if (Spawner.m_Data.IsCougarSpawn()) // Its rows aren't wildlife levels, an open zone always has one cougar
+                        {
+                            TargetPopulation = 1;
+                        }
                         if (Spawner.m_Spawned < TargetPopulation)
                         {
                             int NumToSpawn = TargetPopulation - Spawner.m_Spawned;
@@ -1049,28 +1073,28 @@ namespace SkyCoopServer
                                 }
                             }
                         }
-                        else if(Spawner.m_Spawned > TargetPopulation)
+                        else if(Spawner.GetAliveCount() > TargetPopulation)
                         {
                             if(Spawner.m_NextDespawnCheck < CurrentTime)
                             {
-                                int NumToDespawn =  Spawner.m_Spawned- TargetPopulation;
-                                for (int i = 0; i < NumToDespawn; i++)
+                                foreach (AnimalEntity Animal in Data.m_Animals.Values.ToList())
                                 {
-                                    foreach (AnimalEntity Animal in Data.m_Animals.Values)
+                                    if (Spawner.GetAliveCount() <= TargetPopulation) // Only remove the surplus
                                     {
-                                        if(!Animal.m_Summoned && Animal.m_SpawnerGUID == Spawner.m_Data.GUID)
+                                        break;
+                                    }
+                                    if(!Animal.m_Summoned && Animal.m_SpawnerGUID == Spawner.m_Data.GUID)
+                                    {
+                                        if (Animal.CanDespawn(CurrentTime))
                                         {
-                                            if (Animal.CanDespawn(CurrentTime))
-                                            {
-                                                Logger.Log(ConsoleColor.Yellow, $"Despawned {Animal.m_Prefab} {Animal.m_GUID} from spawner {Animal.m_SpawnerGUID}, population control");
-                                                Spawner.m_Spawned--;
-                                                Data.m_Animals.Remove(Animal.m_GUID);
-                                            }
+                                            Logger.Log(ConsoleColor.Yellow, $"Despawned {Animal.m_Prefab} {Animal.m_GUID} from spawner {Animal.m_SpawnerGUID}, population control");
+                                            Spawner.m_Spawned--;
+                                            Data.m_Animals.Remove(Animal.m_GUID);
                                         }
                                     }
                                 }
 
-                                if(Spawner.m_Spawned > TargetPopulation) // не удалось деспавнить достаточно типов
+                                if(Spawner.GetAliveCount() > TargetPopulation) // не удалось деспавнить достаточно типов
                                 {
                                     Spawner.m_NextDespawnCheck = CurrentTime + 5f; // Попробуем позже через 5 игровых часов
                                 }
@@ -1080,10 +1104,13 @@ namespace SkyCoopServer
                 }
 
 
-                foreach (AnimalEntity Animal in Data.m_Animals.Values)
+                // Copy, because an animal that bled out is removed from the list by its own update
+                foreach (AnimalEntity Animal in Data.m_Animals.Values.ToArray())
                 {
                     Animal.Update(m_ServerInstance, Data);
                 }
+
+                CarcassSync.UpdateEverySecond(m_ServerInstance, Data);
 
                 FallingProp[] FallingProps = Data.m_FallingProps.Values.ToArray();
 
